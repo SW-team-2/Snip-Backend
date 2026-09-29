@@ -20,3 +20,11 @@ def get_db() -> Iterator[Session]:
 
 
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+def get_session_factory() -> sessionmaker[Session]:
+    """요청이 끝난 뒤 실행되는 백그라운드 작업이 자기 세션을 열 때 쓴다."""
+    return SessionLocal
+
+
+SessionFactory = Annotated[sessionmaker[Session], Depends(get_session_factory)]

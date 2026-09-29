@@ -1,0 +1,176 @@
+"""클릭 수집 서비스: UA 판별, referrer 정리, 방문자 해시, 저장."""
+
+import hashlib
+from datetime import datetime
+
+import pytest
+
+from app.models import Click, Url, User
+from app.services import clicks as click_service
+
+UA = {
+    "iphone_safari": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    "ipad_safari": "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+    "mac_safari": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+    "win_chrome": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+    "android_chrome": "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/129.0.0.0 Mobile Safari/537.36",
+    "ios_chrome": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) CriOS/129.0.6668.69 Mobile/15E148 Safari/604.1",
+    "edge": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36 Edg/129.0.0.0",
+    "firefox": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:130.0) Gecko/20100101 Firefox/130.0",
+    "samsung": "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36",
+    "whale_pc": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/128.0.0.0 Whale/4.28.284.28 Safari/537.36",
+    "whale_mobile": "Mozilla/5.0 (Linux; Android 14; SM-S921N) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/128.0.0.0 Whale/3.27.0.0 Mobile Safari/537.36",
+    "galaxy_tab": "Mozilla/5.0 (Linux; Android 13; SM-X710N) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36",
+    "kakaotalk_inapp": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.8.0",
+    "kakaotalk_scrap": "facebookexternalhit/1.1; kakaotalk-scrap/1.0; +https://devtalk.kakao.com/",
+    "slackbot": "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+    "discordbot": "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)",
+    "googlebot": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    "curl": "curl/8.5.0",
+}
+
+
+@pytest.mark.parametrize(
+    ("ua", "device", "browser"),
+    [
+        ("iphone_safari", "mobile", "Safari"),
+        ("ipad_safari", "tablet", "Safari"),
+        ("mac_safari", "desktop", "Safari"),
+        ("win_chrome", "desktop", "Chrome"),
+        ("android_chrome", "mobile", "Chrome"),
+        ("ios_chrome", "mobile", "Chrome"),
+        ("edge", "desktop", "Edge"),
+        ("firefox", "desktop", "Firefox"),
+        ("samsung", "mobile", "Samsung Internet"),
+        ("whale_pc", "desktop", "Whale"),
+        ("whale_mobile", "mobile", "Whale"),
+        ("galaxy_tab", "tablet", "Chrome"),
+        ("kakaotalk_inapp", "mobile", "Other"),
+        ("kakaotalk_scrap", "bot", "Other"),
+        ("slackbot", "bot", "Other"),
+        ("discordbot", "bot", "Other"),
+        ("googlebot", "bot", "Other"),
+        ("curl", "other", "Other"),
+    ],
+)
+def test_parse_device_and_browser(ua, device, browser):
+    assert click_service.parse_device_and_browser(UA[ua]) == (device, browser)
+
+
+def test_parse_empty_user_agent():
+    assert click_service.parse_device_and_browser("") == ("other", "Other")
+
+
+@pytest.mark.parametrize(
+    ("referer", "host"),
+    [
+        ("https://l.instagram.com/?u=https%3A%2F%2Fsnip.com%2FaB3xY9&e=AT0x", "l.instagram.com"),
+        ("https://www.YouTube.com/watch?v=abc", "www.youtube.com"),
+        ("https://search.naver.com/search.naver?query=%EC%84%9C%EA%B0%95", "search.naver.com"),
+        ("http://example.com:8080/path", "example.com"),
+        ("https://t.co/xyz", "t.co"),
+        (None, None),
+        ("", None),
+        ("아무거나", None),
+        ("http://", None),
+        ("http://[::1", None),
+    ],
+)
+def test_referrer_host(referer, host):
+    assert click_service.referrer_host(referer) == host
+
+
+def test_visitor_hash_matches_spec_formula():
+    ip, ua = "1.2.3.4", UA["win_chrome"]
+
+    expected = hashlib.sha256(f"{ip}{ua}test-salt".encode()).hexdigest()
+
+    assert click_service.visitor_hash(ip, ua) == expected
+    assert len(expected) == 64
+
+
+def test_visitor_hash_differs_by_ip_and_user_agent():
+    base = click_service.visitor_hash("1.2.3.4", UA["win_chrome"])
+
+    assert click_service.visitor_hash("1.2.3.4", UA["win_chrome"]) == base
+    assert click_service.visitor_hash("1.2.3.5", UA["win_chrome"]) != base
+    assert click_service.visitor_hash("1.2.3.4", UA["firefox"]) != base
+
+
+@pytest.fixture
+def url(db_session):
+    user = User(username="홍길동")
+    db_session.add(user)
+    db_session.commit()
+    url = Url(user_id=user.id, code="sogang", original_url="https://www.sogang.ac.kr")
+    db_session.add(url)
+    db_session.commit()
+    return url
+
+
+def test_record_click_saves_row(session_factory, db_session, url):
+    clicked_at = datetime(2026, 9, 29, 12, 0, 0)
+
+    click_service.record_click(
+        session_factory,
+        url_id=url.id,
+        clicked_at=clicked_at,
+        ip="1.2.3.4",
+        user_agent=UA["samsung"],
+        referer="https://l.instagram.com/?u=abc",
+    )
+
+    click = db_session.query(Click).one()
+    assert click.url_id == url.id
+    assert click.clicked_at == clicked_at
+    assert click.referrer == "l.instagram.com"
+    assert click.device == "mobile"
+    assert click.browser == "Samsung Internet"
+    assert click.visitor_hash == click_service.visitor_hash("1.2.3.4", UA["samsung"])
+
+
+def test_record_click_does_not_store_raw_ip(session_factory, db_session, url):
+    click_service.record_click(
+        session_factory,
+        url_id=url.id,
+        clicked_at=datetime(2026, 9, 29),
+        ip="203.0.113.77",
+        user_agent=UA["win_chrome"],
+        referer=None,
+    )
+
+    click = db_session.query(Click).one()
+    stored = [str(getattr(click, c.name)) for c in Click.__table__.columns]
+    assert not any("203.0.113.77" in value for value in stored)
+    assert click.referrer is None
+
+
+def test_record_click_swallows_errors(session_factory, db_session, url, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(click_service, "visitor_hash", broken)
+
+    click_service.record_click(
+        session_factory,
+        url_id=url.id,
+        clicked_at=datetime(2026, 9, 29),
+        ip="1.2.3.4",
+        user_agent="",
+        referer=None,
+    )
+
+    assert db_session.query(Click).count() == 0
+    assert "Failed to record click" in caplog.text

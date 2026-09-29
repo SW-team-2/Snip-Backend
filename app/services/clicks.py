@@ -1,0 +1,106 @@
+"""리다이렉트 시 클릭 이벤트 수집."""
+
+import hashlib
+import logging
+from datetime import datetime
+from urllib.parse import urlsplit
+
+from sqlalchemy.orm import Session, sessionmaker
+from user_agents import parse as parse_user_agent
+
+from app.core.config import get_settings
+from app.models import Click
+
+logger = logging.getLogger(__name__)
+
+# ua-parser 의 브라우저 이름 → 저장 값. 목록에 없으면(인앱 브라우저 등) "Other".
+_BROWSER_FAMILIES = {
+    "Chrome": "Chrome",
+    "Chrome Mobile": "Chrome",
+    "Chrome Mobile iOS": "Chrome",
+    "Safari": "Safari",
+    "Mobile Safari": "Safari",
+    "Edge": "Edge",
+    "Edge Mobile": "Edge",
+    "Firefox": "Firefox",
+    "Firefox Mobile": "Firefox",
+    "Firefox iOS": "Firefox",
+    "Samsung Internet": "Samsung Internet",
+    "Whale": "Whale",
+}
+
+
+def parse_device_and_browser(user_agent: str) -> tuple[str, str]:
+    """(device, browser) 를 돌려준다.
+
+    device: mobile / desktop / tablet / bot / other
+    browser: Chrome / Safari / Edge / Firefox / Samsung Internet / Whale / Other
+    """
+    ua = parse_user_agent(user_agent or "")
+    if ua.is_bot:
+        device = "bot"
+    elif ua.is_tablet:
+        device = "tablet"
+    elif ua.is_mobile:
+        device = "mobile"
+    elif ua.is_pc:
+        device = "desktop"
+    else:
+        device = "other"
+    return device, _BROWSER_FAMILIES.get(ua.browser.family, "Other")
+
+
+def referrer_host(referer: str | None) -> str | None:
+    """Referer 헤더에서 호스트만 소문자로 뽑는다. 없거나 깨진 값이면 None(= Direct).
+
+    경로·쿼리에는 검색어나 추적 토큰 같은 개인정보가 있을 수 있어 저장하지 않는다.
+    서비스 이름(Instagram 등)으로 묶는 것은 집계 쪽에서 한다.
+    """
+    if not referer:
+        return None
+    try:
+        host = urlsplit(referer.strip()).hostname
+    except ValueError:
+        return None
+    return host or None
+
+
+def visitor_hash(ip: str, user_agent: str) -> str:
+    """sha256(ip + userAgent + salt). 원본 IP 는 저장하지 않는다.
+
+    TODO: 명세는 주 단위 salt 교체를 요구한다. 지금은 VISITOR_HASH_SALT 를 그대로 쓰며,
+    교체는 환경변수를 바꾸는 방식이다. 주차별 salt 자동 생성으로 바꿀 때는 이 함수만 고치면 된다.
+    """
+    salt = get_settings().visitor_hash_salt
+    return hashlib.sha256(f"{ip}{user_agent}{salt}".encode()).hexdigest()
+
+
+def record_click(
+    session_factory: sessionmaker[Session],
+    *,
+    url_id: int,
+    clicked_at: datetime,
+    ip: str,
+    user_agent: str,
+    referer: str | None,
+) -> None:
+    """리다이렉트 응답을 보낸 뒤 백그라운드에서 실행된다.
+
+    요청의 DB 세션은 이미 닫혔으므로 새 세션을 연다.
+    명세상 클릭 적재 실패가 리다이렉트에 영향을 주면 안 되므로, 어떤 에러도 밖으로 내보내지 않는다.
+    """
+    try:
+        device, browser = parse_device_and_browser(user_agent)
+        click = Click(
+            url_id=url_id,
+            clicked_at=clicked_at,
+            referrer=referrer_host(referer),
+            device=device,
+            browser=browser,
+            visitor_hash=visitor_hash(ip, user_agent),
+        )
+        with session_factory() as db:
+            db.add(click)
+            db.commit()
+    except Exception:
+        logger.exception("Failed to record click for url_id=%s", url_id)
