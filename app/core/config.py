@@ -1,0 +1,24 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    database_url: str = "postgresql://snip:snip@localhost:5432/snip"
+    short_base_url: str = "http://localhost:8000"
+    # 주 단위로 교체하는 비밀값이므로 기본값을 두지 않는다.
+    visitor_hash_salt: str
+    tz_display: str = "Asia/Seoul"
+    # 브라우저에서 API 를 호출할 프론트엔드 주소. 여러 개면 쉼표로 구분한다.
+    cors_origins: str = "http://localhost:3000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
