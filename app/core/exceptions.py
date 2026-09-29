@@ -2,10 +2,11 @@
 
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import BaseHTTPMiddleware
 
 logger = logging.getLogger(__name__)
 
@@ -64,13 +65,25 @@ async def _http_error_handler(request: Request, exc: StarletteHTTPException) -> 
     return error_response(exc.status_code, f"HTTP_{exc.status_code}", str(exc.detail))
 
 
-async def _unhandled_error_handler(request: Request, exc: Exception) -> JSONResponse:
-    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
-    return error_response(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")
+class _UnhandledErrorMiddleware(BaseHTTPMiddleware):
+    """예상 못 한 예외를 500 INTERNAL_ERROR 로 바꾼다.
+
+    add_exception_handler(Exception, ...) 로 등록하면 가장 바깥 미들웨어에서 처리되어
+    CORS 헤더가 빠진다. 그러면 브라우저에서는 500 대신 CORS 에러로 보이므로,
+    CORS 미들웨어보다 안쪽에 두려고 미들웨어로 처리한다.
+    """
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        try:
+            return await call_next(request)
+        except Exception:
+            logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+            return error_response(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    """CORS 등 다른 미들웨어보다 먼저 호출해야 500 응답도 그 미들웨어를 거친다."""
     app.add_exception_handler(AppError, _app_error_handler)
     app.add_exception_handler(RequestValidationError, _validation_error_handler)
     app.add_exception_handler(StarletteHTTPException, _http_error_handler)
-    app.add_exception_handler(Exception, _unhandled_error_handler)
+    app.add_middleware(_UnhandledErrorMiddleware)
