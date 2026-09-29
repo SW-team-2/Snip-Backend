@@ -1,0 +1,44 @@
+"""여러 라우터가 공유하는 요청 의존성."""
+
+import logging
+from typing import Annotated
+
+from fastapi import Depends, Header
+
+from app.core.db import DbSession
+from app.core.exceptions import AppError
+from app.models import User
+
+logger = logging.getLogger(__name__)
+
+
+def _user_required() -> AppError:
+    return AppError(401, "USER_REQUIRED", "닉네임을 먼저 등록해 주세요.")
+
+
+def get_current_user(
+    db: DbSession,
+    x_user_id: Annotated[
+        str | None,
+        Header(description="`POST /api/users` 응답의 `id`. 식별용이며 인증이 아니다."),
+    ] = None,
+) -> User:
+    """X-User-Id 헤더로 요청한 사용자를 찾는다. 식별일 뿐 인증이 아니다.
+
+    헤더가 없거나, 정수가 아니거나("null", "undefined" 등), 없는 사용자면 모두 401 을 준다.
+    """
+    if x_user_id is None:
+        raise _user_required()
+    try:
+        user_id = int(x_user_id.strip())
+    except ValueError:
+        logger.info("Invalid X-User-Id header: %r", x_user_id)
+        raise _user_required() from None
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise _user_required()
+    return user
+
+
+CurrentUser = Annotated[User, Depends(get_current_user)]

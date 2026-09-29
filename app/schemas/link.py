@@ -1,0 +1,78 @@
+import re
+from datetime import UTC, datetime
+from urllib.parse import urlsplit
+
+from pydantic import Field, field_validator
+
+from app.schemas.common import CamelModel, user_message_error
+
+ORIGINAL_URL_MAX_LENGTH = 2048
+CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,16}$")
+
+# 서버가 이미 쓰는 경로와 겹치는 코드. GET /{code} 보다 먼저 매칭되어 리다이렉트가 안 된다.
+# 코드 패턴(4~16자, 영숫자·_·-)에 맞는 경로만 적는다. 새 경로를 추가하면 여기도 추가할 것.
+RESERVED_CODES = frozenset({"docs", "redoc", "healthz", "metrics"})
+
+
+def _invalid_url(message: str):
+    return user_message_error(message, status_code=400, code="INVALID_URL")
+
+
+class LinkCreateRequest(CamelModel):
+    original_url: str = Field(
+        json_schema_extra={"format": "uri", "maxLength": ORIGINAL_URL_MAX_LENGTH},
+        description="http/https 스킴만 허용",
+        examples=["https://www.sogang.ac.kr/very/long/path?utm_source=instagram"],
+    )
+    custom_code: str | None = Field(
+        default=None,
+        json_schema_extra={"pattern": CODE_PATTERN.pattern},
+        description="직접 지정할 코드. 생략 시 서버가 6자리로 자동 발급.",
+    )
+    expires_at: datetime | None = Field(
+        default=None,
+        description="만료 시각(UTC). null 이면 만료 없음. 시간대가 없으면 UTC 로 간주한다.",
+    )
+
+    @field_validator("original_url")
+    @classmethod
+    def validate_original_url(cls, value: str) -> str:
+        value = value.strip()
+        if len(value) > ORIGINAL_URL_MAX_LENGTH:
+            raise _invalid_url(f"URL은 {ORIGINAL_URL_MAX_LENGTH}자 이하여야 합니다.")
+        try:
+            parts = urlsplit(value)
+        except ValueError:
+            raise _invalid_url("올바른 URL 형식이 아닙니다.") from None
+        if parts.scheme.lower() not in ("http", "https"):
+            raise _invalid_url("http 또는 https 로 시작하는 URL 이어야 합니다.")
+        if not parts.hostname or any(c.isspace() for c in value):
+            raise _invalid_url("올바른 URL 형식이 아닙니다.")
+        return value
+
+    @field_validator("custom_code")
+    @classmethod
+    def validate_custom_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        if not CODE_PATTERN.fullmatch(value):
+            raise user_message_error(
+                "코드는 영문, 숫자, _, - 를 사용해 4~16자로 입력해 주세요.",
+                status_code=400,
+                code="INVALID_CODE_FORMAT",
+            )
+        if value.lower() in RESERVED_CODES:
+            raise user_message_error(
+                "이미 사용 중인 코드입니다.", status_code=409, code="CODE_ALREADY_EXISTS"
+            )
+        return value
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, value: datetime | None) -> datetime | None:
+        if value is None:
+            return None
+        value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        if value <= datetime.now(UTC):
+            raise user_message_error("만료 시각은 현재 이후여야 합니다.")
+        return value
