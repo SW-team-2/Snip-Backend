@@ -1,0 +1,103 @@
+import secrets
+import string
+from datetime import UTC, datetime
+
+from sqlalchemy import exists, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.core.exceptions import AppError
+from app.models import Url, User
+from app.schemas.link import RESERVED_CODES, Link, LinkCreateRequest, LinkStatus
+
+AUTO_CODE_LENGTH = 6
+AUTO_CODE_ALPHABET = string.ascii_letters + string.digits
+# 6자리 62진수(약 568억 개)에서 연속으로 충돌할 확률은 무시할 수준이므로 몇 번만 재시도한다.
+AUTO_CODE_MAX_ATTEMPTS = 5
+
+
+def _code_already_exists() -> AppError:
+    return AppError(409, "CODE_ALREADY_EXISTS", "이미 사용 중인 코드입니다.", "customCode")
+
+
+def generate_code() -> str:
+    return "".join(secrets.choice(AUTO_CODE_ALPHABET) for _ in range(AUTO_CODE_LENGTH))
+
+
+def code_exists(db: Session, code: str) -> bool:
+    return db.scalar(select(exists().where(Url.code == code)))
+
+
+def _to_db_time(value: datetime | None) -> datetime | None:
+    # DB 컬럼은 시간대 없는 TIMESTAMP 이므로 UTC 로 맞춘 뒤 tzinfo 를 뗀다.
+    if value is None:
+        return None
+    return value.astimezone(UTC).replace(tzinfo=None)
+
+
+def _insert(db: Session, url: Url) -> bool:
+    """저장에 성공하면 True, 코드가 겹쳐 UNIQUE 제약에 걸리면 False."""
+    db.add(url)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return False
+    db.refresh(url)
+    return True
+
+
+def create_link(db: Session, user: User, req: LinkCreateRequest) -> Url:
+    def new_url(code: str) -> Url:
+        return Url(
+            user_id=user.id,
+            code=code,
+            original_url=req.original_url,
+            expires_at=_to_db_time(req.expires_at),
+        )
+
+    if req.custom_code is not None:
+        if code_exists(db, req.custom_code):
+            raise _code_already_exists()
+        url = new_url(req.custom_code)
+        # 조회와 저장 사이에 다른 요청이 같은 코드를 먼저 저장한 경우
+        if not _insert(db, url):
+            raise _code_already_exists()
+        return url
+
+    for _ in range(AUTO_CODE_MAX_ATTEMPTS):
+        code = generate_code()
+        if code.lower() in RESERVED_CODES or code_exists(db, code):
+            continue
+        url = new_url(code)
+        if _insert(db, url):
+            return url
+    raise AppError(500, "INTERNAL_ERROR", "단축 코드를 발급하지 못했습니다. 다시 시도해 주세요.")
+
+
+def build_short_url(code: str) -> str:
+    return f"{get_settings().short_base_url.rstrip('/')}/{code}"
+
+
+def link_status(url: Url, now: datetime | None = None) -> LinkStatus:
+    if url.expires_at is None:
+        return "active"
+    now = now or datetime.now(UTC)
+    expires_at = (
+        url.expires_at.replace(tzinfo=UTC) if url.expires_at.tzinfo is None else url.expires_at
+    )
+    return "expired" if expires_at <= now else "active"
+
+
+def to_link(url: Url, total_clicks: int) -> Link:
+    return Link(
+        id=url.id,
+        code=url.code,
+        short_url=build_short_url(url.code),
+        original_url=url.original_url,
+        created_at=url.created_at,
+        expires_at=url.expires_at,
+        status=link_status(url),
+        total_clicks=total_clicks,
+    )

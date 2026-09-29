@@ -1,10 +1,11 @@
 import re
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 
-from app.schemas.common import CamelModel, user_message_error
+from app.schemas.common import CamelModel, UtcDatetime, user_message_error
 
 ORIGINAL_URL_MAX_LENGTH = 2048
 CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,16}$")
@@ -76,3 +77,17 @@ class LinkCreateRequest(CamelModel):
         if value <= datetime.now(UTC):
             raise user_message_error("만료 시각은 현재 이후여야 합니다.")
         return value
+
+
+LinkStatus = Literal["active", "expired"]
+
+
+class Link(CamelModel):
+    id: int = Field(description="DB PK. `/api/links/{linkId}/...` 경로에 사용")
+    code: str = Field(description="단축 코드. 리다이렉트 경로에 사용")
+    short_url: str
+    original_url: str
+    created_at: UtcDatetime
+    expires_at: UtcDatetime | None
+    status: LinkStatus
+    total_clicks: int = Field(description="누적 클릭 수")
