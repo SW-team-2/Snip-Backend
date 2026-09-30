@@ -1,0 +1,43 @@
+# 프로젝트 이름 고정 (Jenkins 워크스페이스 경로가 바뀌어도 같은 컨테이너를 교체하도록)
+name: snip
+
+services:
+  fastapi-app:
+    build: .                      # 로컬 개발용 (docker compose up --build)
+    # 배포 시에는 Jenkins가 .env에 APP_IMAGE(Docker Hub 이미지:빌드번호)를 넣어줌
+    image: ${APP_IMAGE:-snip-backend:local}
+    container_name: FastApi-app
+    ports:
+      - "5002:8000"
+    env_file: .env                # Jenkins Credentials(Secret file)에서 팀 서버로 복사됨
+    depends_on:
+      db:
+        condition: service_healthy  # DB가 준비된 뒤에 앱 시작
+    # GeoIP DB가 필요하면 호스트 절대경로로 마운트 (상대경로는 Jenkins 환경에서 동작하지 않음)
+    # volumes:
+    #   - /srv/snip/data:/app/data:ro
+    restart: unless-stopped       # 서버 재부팅·오류 시 자동 재시작
+    security_opt:
+      - no-new-privileges:true    # 컨테이너 안에서 권한 상승 차단
+    cap_drop:
+      - ALL                       # 불필요한 커널 권한 모두 제거
+
+  db:
+    image: postgres:16
+    container_name: snip-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # 컨테이너를 다시 만들어도 데이터 유지
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # 외부 포트는 열지 않음 (fastapi-app은 compose 네트워크에서 'db'로 접근)
+
+volumes:
+  pgdata:
