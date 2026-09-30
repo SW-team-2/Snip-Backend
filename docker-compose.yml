@@ -6,7 +6,7 @@ services:
     build: .                      # 로컬 개발용 (docker compose up --build)
     # 배포 시에는 Jenkins가 .env에 APP_IMAGE(Docker Hub 이미지:빌드번호)를 넣어줌
     image: ${APP_IMAGE:-snip-backend:local}
-    container_name: FastApi-app
+    container_name: snip-api
     ports:
       - "5002:8000"
     env_file: .env                # Jenkins Credentials(Secret file)에서 팀 서버로 복사됨

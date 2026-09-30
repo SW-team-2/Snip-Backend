@@ -69,7 +69,10 @@ scp docker-compose.yml "$REMOTE:${DEPLOY_DIR}/docker-compose.yml"
 { cat "$ENV_FILE"; echo; echo "APP_IMAGE=${IMAGE_NAME}:${IMAGE_TAG}"; } \
   | ssh "$REMOTE" "umask 077 && cat > ${DEPLOY_DIR}/.env"
 
+# 원격 스크립트는 stdin 으로 전달되므로, stdin 을 읽는 명령이 뒤쪽 스크립트를 삼키지 않도록
+# 전체를 { } 로 감싼다 (bash 가 블록 전체를 먼저 읽은 뒤 실행). 블록 끝까지 못 가면 실패로 처리.
 ssh "$REMOTE" "DEPLOY_DIR='${DEPLOY_DIR}' bash -se" <<'ENDSSH'
+{
 set -euo pipefail
 cd "$DEPLOY_DIR"
 
@@ -78,12 +81,12 @@ docker pull "$IMAGE"
 
 # 1) DB 기동 (healthy 될 때까지 대기)  2) 마이그레이션  3) 앱 교체
 docker compose up -d --wait db
-docker compose run --rm fastapi-app alembic upgrade head
+docker compose run --rm -T fastapi-app alembic upgrade head < /dev/null
 docker compose up -d --no-deps fastapi-app
 
 # 헬스 체크
 for i in $(seq 1 15); do
-  if docker exec FastApi-app python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"; then
+  if docker exec snip-api python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"; then
     docker image prune -f
     docker compose ps
     exit 0
@@ -91,6 +94,8 @@ for i in $(seq 1 15); do
   sleep 2
 done
 docker compose logs --tail 50 fastapi-app
+exit 1
+}
 exit 1
 ENDSSH
 '''
