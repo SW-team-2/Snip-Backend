@@ -65,14 +65,19 @@ def referrer_host(referer: str | None) -> str | None:
     return host or None
 
 
-def visitor_hash(ip: str, user_agent: str) -> str:
-    """sha256(ip + userAgent + salt). 원본 IP 는 저장하지 않는다.
+def week_salt(when: datetime) -> str:
+    """주 단위로 교체되는 salt.
 
-    TODO: 명세는 주 단위 salt 교체를 요구한다. 지금은 VISITOR_HASH_SALT 를 그대로 쓰며,
-    교체는 환경변수를 바꾸는 방식이다. 주차별 salt 자동 생성으로 바꿀 때는 이 함수만 고치면 된다.
+    순 방문자를 주차별로 집계하므로(openapi.yaml v0.2) 동일인 판별 범위를 한 주로 제한한다.
+    주가 바뀌면 같은 방문자도 다른 해시가 되어, 지난 주 방문자와 섞이지 않는다.
     """
-    salt = get_settings().visitor_hash_salt
-    return hashlib.sha256(f"{ip}{user_agent}{salt}".encode()).hexdigest()
+    year, week, _ = when.isocalendar()
+    return f"{get_settings().visitor_hash_salt}:{year}-W{week:02d}"
+
+
+def visitor_hash(ip: str, user_agent: str, when: datetime) -> str:
+    """sha256(ip + userAgent + 주간 salt). 원본 IP 는 저장하지 않는다."""
+    return hashlib.sha256(f"{ip}{user_agent}{week_salt(when)}".encode()).hexdigest()
 
 
 def record_click(
@@ -97,7 +102,7 @@ def record_click(
             referrer=referrer_host(referer),
             device=device,
             browser=browser,
-            visitor_hash=visitor_hash(ip, user_agent),
+            visitor_hash=visitor_hash(ip, user_agent, clicked_at),
         )
         with session_factory() as db:
             db.add(click)

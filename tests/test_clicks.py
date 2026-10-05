@@ -92,21 +92,43 @@ def test_referrer_host(referer, host):
     assert click_service.referrer_host(referer) == host
 
 
+# 2026-09-28 은 2026년 40주차 월요일.
+WHEN = datetime(2026, 9, 28, 12, 0, 0)
+
+
 def test_visitor_hash_matches_spec_formula():
     ip, ua = "1.2.3.4", UA["win_chrome"]
 
-    expected = hashlib.sha256(f"{ip}{ua}test-salt".encode()).hexdigest()
+    expected = hashlib.sha256(f"{ip}{ua}test-salt:2026-W40".encode()).hexdigest()
 
-    assert click_service.visitor_hash(ip, ua) == expected
+    assert click_service.visitor_hash(ip, ua, WHEN) == expected
     assert len(expected) == 64
 
 
 def test_visitor_hash_differs_by_ip_and_user_agent():
-    base = click_service.visitor_hash("1.2.3.4", UA["win_chrome"])
+    base = click_service.visitor_hash("1.2.3.4", UA["win_chrome"], WHEN)
 
-    assert click_service.visitor_hash("1.2.3.4", UA["win_chrome"]) == base
-    assert click_service.visitor_hash("1.2.3.5", UA["win_chrome"]) != base
-    assert click_service.visitor_hash("1.2.3.4", UA["firefox"]) != base
+    assert click_service.visitor_hash("1.2.3.4", UA["win_chrome"], WHEN) == base
+    assert click_service.visitor_hash("1.2.3.5", UA["win_chrome"], WHEN) != base
+    assert click_service.visitor_hash("1.2.3.4", UA["firefox"], WHEN) != base
+
+
+def test_visitor_hash_rotates_weekly():
+    """같은 방문자라도 주가 바뀌면 다른 해시가 된다 (순 방문자는 주차별 집계)."""
+    ip, ua = "1.2.3.4", UA["win_chrome"]
+    same_week = datetime(2026, 10, 4, 23, 59, 59)  # 40주차 일요일
+    next_week = datetime(2026, 10, 5, 0, 0, 0)  # 41주차 월요일
+
+    assert click_service.visitor_hash(ip, ua, same_week) == click_service.visitor_hash(
+        ip, ua, WHEN
+    )
+    assert click_service.visitor_hash(ip, ua, next_week) != click_service.visitor_hash(
+        ip, ua, WHEN
+    )
+
+
+def test_week_salt_uses_iso_week():
+    assert click_service.week_salt(datetime(2026, 1, 1)) == "test-salt:2026-W01"
 
 
 @pytest.fixture
@@ -138,7 +160,7 @@ def test_record_click_saves_row(session_factory, db_session, url):
     assert click.referrer == "l.instagram.com"
     assert click.device == "mobile"
     assert click.browser == "Samsung Internet"
-    assert click.visitor_hash == click_service.visitor_hash("1.2.3.4", UA["samsung"])
+    assert click.visitor_hash == click_service.visitor_hash("1.2.3.4", UA["samsung"], clicked_at)
 
 
 def test_record_click_does_not_store_raw_ip(session_factory, db_session, url):
