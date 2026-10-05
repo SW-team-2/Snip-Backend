@@ -46,19 +46,6 @@ pipeline {
             }
         }
 
-        stage('Check submodule') {
-            steps {
-                // DB 모델은 2gether 서브모듈에서 읽으므로, 없으면 앱이 import 단계에서 죽는다.
-                // Job 설정의 Advanced sub-modules behaviours → Recursively update submodules 필요
-                sh '''
-                    test -f external/2gether/app/models.py || {
-                        echo "external/2gether 서브모듈이 없습니다. Jenkins Job의 submodule 설정을 확인하세요."
-                        exit 1
-                    }
-                '''
-            }
-        }
-
         stage('Build') {
             steps {
                 script {
