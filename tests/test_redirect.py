@@ -78,7 +78,9 @@ def test_click_is_recorded(client, db_session, make_url):
     assert click.device == "desktop"
     assert click.browser == "Chrome"
     # TestClient 의 요청 IP 는 "testclient"
-    assert click.visitor_hash == click_service.visitor_hash("testclient", CHROME)
+    assert click.visitor_hash == click_service.visitor_hash(
+        "testclient", CHROME, click.clicked_at
+    )
 
 
 def test_each_visit_is_recorded(client, db_session, make_url):

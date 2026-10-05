@@ -7,7 +7,7 @@ from fastapi import Depends, Header
 
 from app.core.db import DbSession
 from app.core.exceptions import AppError
-from app.models import User
+from app.models import Url, User
 
 logger = logging.getLogger(__name__)
 
@@ -42,3 +42,18 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_owned_link(linkId: int, db: DbSession, user: CurrentUser) -> Url:  # noqa: N803
+    """경로의 linkId 가 가리키는 링크를 가져온다. 내 링크가 아니면 404.
+
+    403 을 주면 "그 id 의 링크는 존재한다" 는 사실이 노출되므로, 없는 링크와
+    남의 링크를 구분하지 않는다 (openapi.yaml v0.2 공통 규칙).
+    """
+    url = db.get(Url, linkId)
+    if url is None or url.user_id != user.id or url.deleted_at is not None:
+        raise AppError(404, "LINK_NOT_FOUND", "존재하지 않는 링크입니다.")
+    return url
+
+
+OwnedLink = Annotated[Url, Depends(get_owned_link)]

@@ -2,13 +2,13 @@ import secrets
 import string
 from datetime import UTC, datetime
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.exceptions import AppError
-from app.models import Url, User
+from app.models import Click, Url, User
 from app.schemas.link import RESERVED_CODES, Link, LinkCreateRequest, LinkStatus
 
 AUTO_CODE_LENGTH = 6
@@ -101,3 +101,39 @@ def to_link(url: Url, total_clicks: int) -> Link:
         status=link_status(url),
         total_clicks=total_clicks,
     )
+
+
+def list_links(
+    db: Session,
+    user: User,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    sort: str = "createdAtDesc",
+) -> tuple[list[Link], int]:
+    """내가 만든 링크만 반환한다. 삭제된 링크는 제외. (항목, 전체 개수)."""
+    mine = (Url.user_id == user.id, Url.deleted_at.is_(None))
+
+    total = db.scalar(select(func.count()).select_from(Url).where(*mine)) or 0
+
+    click_count = (
+        select(Click.url_id, func.count(Click.id).label("clicks"))
+        .group_by(Click.url_id)
+        .subquery()
+    )
+    # 클릭이 한 번도 없는 링크도 0 으로 나와야 하므로 외부 조인한다.
+    stmt = (
+        select(Url, func.coalesce(click_count.c.clicks, 0))
+        .outerjoin(click_count, click_count.c.url_id == Url.id)
+        .where(*mine)
+    )
+
+    order = {
+        "createdAtAsc": Url.created_at.asc(),
+        "clicksDesc": func.coalesce(click_count.c.clicks, 0).desc(),
+    }.get(sort, Url.created_at.desc())
+    # 정렬 값이 같을 때 페이지마다 순서가 흔들리지 않도록 PK 로 한 번 더 정렬한다.
+    stmt = stmt.order_by(order, Url.id.desc()).offset((page - 1) * page_size).limit(page_size)
+
+    items = [to_link(url, clicks) for url, clicks in db.execute(stmt).all()]
+    return items, total

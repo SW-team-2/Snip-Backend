@@ -1,0 +1,24 @@
+# 로컬 개발 전용 설정. compose 가 docker-compose.yml 과 함께 자동으로 읽는다.
+#
+# 팀 서버 배포에는 영향이 없다. Jenkins 는 docker-compose.yml 만 복사하므로
+# 이 파일은 각자 PC 에서만 적용된다. (명시적으로 배포 설정만 쓰고 싶다면
+#   docker compose -f docker-compose.yml up
+# 처럼 -f 로 이 파일을 빼면 된다.)
+#
+# 사용법:
+#   docker compose up --build        # 앱 + DB 기동, 코드 저장 시 자동 재시작
+#   docker compose up -d db          # DB 만 띄우고 앱은 로컬 uvicorn 으로 실행
+
+services:
+  fastapi-app:
+    # 소스를 마운트하고 --reload 를 붙여, 코드를 고치면 컨테이너를 다시 빌드하지
+    # 않아도 반영되게 한다. 운영 이미지는 코드를 복사해 두므로 이 설정이 없다.
+    volumes:
+      - ./app:/app/app
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+  db:
+    # 운영에서는 외부 포트를 열지 않는다. 로컬에서만 DBeaver·psql 로 붙거나
+    # 컨테이너 없이 실행한 uvicorn 이 접속할 수 있도록 5432 를 연다.
+    ports:
+      - "5432:5432"
