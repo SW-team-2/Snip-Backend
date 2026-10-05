@@ -1,0 +1,13 @@
+DB 스키마 마이그레이션 (Alembic)
+
+모델은 2gether 레포(external/2gether 서브모듈)가 관리하고, 마이그레이션 파일은 이 레포에 둔다.
+alembic/env.py 는 app.models(= 서브모듈의 모델)의 Base.metadata 를 기준으로 비교한다.
+
+- 모델 변경 반영:
+    1) 2gether 에서 모델 수정 후 merge
+    2) 이 레포에서 서브모듈 갱신: git submodule update --remote external/2gether
+    3) 마이그레이션 생성: alembic revision --autogenerate -m "add xxx column"
+       (생성된 alembic/versions/*.py 는 반드시 눈으로 검토)
+    4) 서브모듈 포인터 + 마이그레이션 파일을 같은 PR 로 커밋
+- 로컬 적용:  alembic upgrade head
+- 배포 시:    Jenkins 가 팀 서버에서 앱 교체 전에 alembic upgrade head 를 자동 실행

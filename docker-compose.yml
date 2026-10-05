@@ -1,0 +1,42 @@
+# 배포 시 Jenkins 가 .env 에 아래 값을 넣어 환경(브랜치)별로 분리한다.
+#   COMPOSE_PROJECT_NAME: deploy 브랜치(운영) → snip,  main 브랜치(개발) → snip-dev
+#   APP_PORT:             deploy 브랜치(운영) → 5001,  main 브랜치(개발) → 5003
+#   APP_IMAGE:            Docker Hub 이미지:태그
+# 프로젝트 이름이 다르면 컨테이너·네트워크·DB 볼륨이 모두 따로 생긴다.
+
+services:
+  fastapi-app:
+    build: .                      # 로컬 개발용 (docker compose up --build)
+    image: ${APP_IMAGE:-snip-backend:local}
+    container_name: ${COMPOSE_PROJECT_NAME:-snip-local}-api
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    env_file: .env                # Jenkins Credentials(Secret file)에서 팀 서버로 복사됨
+    depends_on:
+      db:
+        condition: service_healthy  # DB가 준비된 뒤에 앱 시작
+    restart: unless-stopped       # 서버 재부팅·오류 시 자동 재시작
+    security_opt:
+      - no-new-privileges:true    # 컨테이너 안에서 권한 상승 차단
+    cap_drop:
+      - ALL                       # 불필요한 커널 권한 모두 제거
+
+  db:
+    image: postgres:16
+    container_name: ${COMPOSE_PROJECT_NAME:-snip-local}-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data   # 컨테이너를 다시 만들어도 데이터 유지
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # 외부 포트는 열지 않음 (fastapi-app은 compose 네트워크에서 'db'로 접근)
+
+volumes:
+  pgdata:
