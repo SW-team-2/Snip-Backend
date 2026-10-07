@@ -55,6 +55,20 @@ pipeline {
             }
         }
 
+        stage('Test') {
+            steps {
+                // 배포할 이미지 그대로 pytest 실행. 실패하면 Push·Deploy 로 넘어가지 않는다.
+                // 운영 이미지에는 tests/ 가 없으므로(.dockerignore) 임시 컨테이너에 복사해 넣는다.
+                // (Jenkins 가 컨테이너일 때 경로가 어긋나는 -v 마운트 대신 docker cp 사용)
+                sh '''
+                    cid=$(docker create "$IMAGE_NAME:$IMAGE_TAG" python -m pytest -q -p no:cacheprovider)
+                    trap 'docker rm -f "$cid" >/dev/null' EXIT
+                    docker cp tests "$cid":/app/tests
+                    docker start -a "$cid"
+                '''
+            }
+        }
+
         stage('Push') {
             steps {
                 script {
