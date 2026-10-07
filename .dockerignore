@@ -13,4 +13,5 @@ data/
 Dockerfile
 .dockerignore
 docker-compose.yml
+docker-compose.override.yml
 Jenkinsfile
