@@ -59,6 +59,7 @@ pipeline {
             steps {
                 // 배포할 이미지 그대로 pytest 실행. 실패하면 Push·Deploy 로 넘어가지 않는다.
                 // 운영 이미지에는 tests/ 가 없으므로(.dockerignore) 임시 컨테이너에 복사해 넣는다.
+                // docs/api/openapi.yaml 도 함께 넣는다 (스펙-코드 일치 테스트가 읽음).
                 // (Jenkins 가 컨테이너일 때 경로가 어긋나는 -v 마운트 대신 docker cp 사용)
                 // 커버리지 결과(coverage.xml)는 SonarQube 가 읽을 수 있게 작업 폴더로 꺼내 온다.
                 // (/app 은 root 소유라 쓰기가 안 되므로 결과 파일은 /tmp 에 만든다)
@@ -67,6 +68,7 @@ pipeline {
                           python -m pytest -q -p no:cacheprovider --cov=app --cov-report=xml:/tmp/coverage.xml)
                     trap 'docker rm -f "$cid" >/dev/null' EXIT
                     docker cp tests "$cid":/app/tests
+                    docker cp docs "$cid":/app/docs
                     rc=0
                     docker start -a "$cid" || rc=$?
                     docker cp "$cid":/tmp/coverage.xml coverage.xml || echo "coverage.xml 을 가져오지 못했습니다"
