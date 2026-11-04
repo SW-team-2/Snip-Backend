@@ -72,3 +72,14 @@ def test_metrics_records_latency():
     body = client.get("/metrics").text
 
     assert 'snip_http_request_duration_seconds_count{method="GET",path="/healthz"}' in body
+
+
+def test_metrics_is_documented_in_openapi():
+    # 스펙 원본(openapi.yaml)에 있는 경로이므로 Swagger 에도 보여야 한다.
+    assert "/metrics" in app.openapi()["paths"]
+
+
+def test_metrics_exposes_analytics_duration():
+    body = _client_with(FakeSession()).get("/metrics").text
+
+    assert "snip_analytics_duration_seconds" in body

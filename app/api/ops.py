@@ -25,7 +25,14 @@ def healthz(db: DbSession) -> JSONResponse:
     return JSONResponse(content={"status": "ok", "version": __version__, "db": "ok"})
 
 
-@router.get("/metrics", include_in_schema=False)
+@router.get(
+    "/metrics",
+    summary="Prometheus 메트릭",
+    response_class=Response,
+    responses={
+        200: {"description": "Prometheus text exposition format", "content": {"text/plain": {}}}
+    },
+)
 def metrics() -> Response:
-    """Prometheus text exposition format. 봉투도 JSON도 아니다."""
+    """요청 수 / 응답 시간 / 집계 지연. 봉투도 JSON도 아니다."""
     return Response(content=generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)

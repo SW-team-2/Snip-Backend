@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from app.api.deps import OwnedLink
 from app.core.db import DbSession
+from app.core.metrics import observe_analytics_duration
 from app.models import Click
 from app.schemas.analytics import Analytics, Granularity
 from app.schemas.common import DataResponse
@@ -35,6 +36,7 @@ def get_analytics(
     total_clicks = (
         db.scalar(select(func.count(Click.id)).where(Click.url_id == link.id)) or 0
     )
-    data = analytics_service.build(db, link.id, visit_time_granularity)
+    with observe_analytics_duration():
+        data = analytics_service.build(db, link.id, visit_time_granularity)
     data["link"] = link_service.to_link(link, total_clicks)
     return DataResponse(data=Analytics(**data))
