@@ -11,7 +11,7 @@ info:
 
     ## 공통 규칙 (2026-09-23 팀 회의 확정)
 
-    - 성공 응답은 `{ "data": ... }` 로 감싼다. 예외: 204 / 302 / `GET /metrics`
+    - 성공 응답은 `{ "data": ... }` 로 감싼다. 예외: 204(`DELETE`) / 302 / `GET /metrics`
     - 실패 응답은 `{ "error": { code, message, field? } }`
     - 필드명은 camelCase (DB 컬럼은 snake_case 유지)
     - 모든 시각은 UTC / ISO 8601
@@ -46,8 +46,17 @@ info:
     `devices` · `browsers` 는 **수집은 하되 응답에 포함하지 않는다.**
     `regions`(국가) · `os` · `revisits` 는 v0.9 이후 과제.
 
-    `DELETE /api/links/{linkId}` 는 v0.4(10/15~10/21) 주차에 추가 예정.
-  version: 0.2.0
+    ## 삭제 (v0.4)
+
+    `DELETE /api/links/{linkId}` 는 **소프트 삭제**다. `deleted_at` 만 채우고 클릭 기록은 남긴다.
+    삭제된 링크는 목록·분석 API 에서 404(존재하지 않는 링크와 동일)로 취급하고,
+    단축 주소(`GET /{code}`)로 접속하면 **410** 안내 페이지를 보여 준다. 삭제된 코드는 재발급하지 않는다.
+
+    ## 변경 이력
+
+    - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
+    - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
+  version: 0.4.0
 
 servers:
   - url: http://localhost:8000
@@ -171,6 +180,31 @@ paths:
         '401':
           $ref: '#/components/responses/UserRequired'
 
+  /api/links/{linkId}:
+    delete:
+      tags: [links]
+      summary: 링크 삭제 (soft delete)
+      description: |
+        내 링크를 삭제한다. 클릭 기록은 보존하며, 삭제 후에는
+        - `GET /api/links` 목록에서 빠진다
+        - `GET /api/links/{linkId}/analytics` 가 404 를 준다
+        - `GET /{code}` 가 410 안내 페이지를 보여 준다
+
+        이미 삭제된 링크를 다시 삭제하면 404 를 준다 (남의 링크·없는 링크와 구분하지 않음).
+      operationId: deleteLink
+      parameters:
+        - $ref: '#/components/parameters/UserIdHeader'
+        - $ref: '#/components/parameters/LinkId'
+      responses:
+        '204':
+          description: 삭제됨 (본문 없음)
+        '401':
+          $ref: '#/components/responses/UserRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
   /api/links/{linkId}/analytics:
     parameters:
       - $ref: '#/components/parameters/UserIdHeader'
@@ -240,7 +274,7 @@ paths:
               schema:
                 type: string
         '410':
-          description: 만료된 링크 → 안내 페이지 (HTML)
+          description: 만료되었거나 삭제된 링크 → 안내 페이지 (HTML)
           content:
             text/html:
               schema:
@@ -352,7 +386,7 @@ components:
               code: USER_REQUIRED
               message: "닉네임을 먼저 등록해 주세요."
     NotFound:
-      description: 존재하지 않거나 **내 소유가 아닌** 링크
+      description: 존재하지 않거나, **내 소유가 아니거나**, 삭제된 링크
       content:
         application/json:
           schema:

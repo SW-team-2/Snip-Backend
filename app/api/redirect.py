@@ -57,6 +57,10 @@ def _expired() -> HTMLResponse:
     return _page(410, "만료된 링크입니다", "이 링크는 사용 기간이 지나 더 이상 열 수 없습니다.")
 
 
+def _deleted() -> HTMLResponse:
+    return _page(410, "삭제된 링크입니다", "만든 사람이 이 링크를 삭제해 더 이상 열 수 없습니다.")
+
+
 @router.api_route(
     "/{code}",
     methods=["GET", "HEAD"],
@@ -65,7 +69,7 @@ def _expired() -> HTMLResponse:
     status_code=302,
     responses={
         404: {"description": "존재하지 않는 코드 → 안내 페이지 (HTML)"},
-        410: {"description": "만료된 링크 → 안내 페이지 (HTML)"},
+        410: {"description": "만료되었거나 삭제된 링크 → 안내 페이지 (HTML)"},
     },
 )
 def redirect(
@@ -83,9 +87,12 @@ def redirect(
         return _not_found()
 
     url = db.scalars(select(Url).where(Url.code == code)).first()
-    # TODO(v0.4 DELETE): 삭제된 링크를 404 로 둘지 410 으로 바꿀지 결정한다.
-    if url is None or url.deleted_at is not None:
+    if url is None:
         return _not_found()
+    # 삭제된 링크는 "있었지만 지금은 없음" 이므로 만료와 같은 410 으로 안내한다.
+    # (관리 API 는 존재 여부를 숨기려고 404 를 주지만, 방문자에게는 이유를 알려 주는 편이 낫다.)
+    if url.deleted_at is not None:
+        return _deleted()
     if link_status(url) == "expired":
         return _expired()
 

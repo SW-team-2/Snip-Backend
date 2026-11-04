@@ -76,6 +76,15 @@ def create_link(db: Session, user: User, req: LinkCreateRequest) -> Url:
     raise AppError(500, "INTERNAL_ERROR", "단축 코드를 발급하지 못했습니다. 다시 시도해 주세요.")
 
 
+def delete_link(db: Session, url: Url) -> None:
+    """링크를 소프트 삭제한다. 클릭 기록은 통계 보존을 위해 그대로 둔다.
+
+    deleted_at 만 채우므로 같은 코드는 다시 발급되지 않는다(UNIQUE 유지).
+    """
+    url.deleted_at = datetime.now(UTC).replace(tzinfo=None)
+    db.commit()
+
+
 def build_short_url(code: str) -> str:
     return f"{get_settings().short_base_url.rstrip('/')}/{code}"
 
