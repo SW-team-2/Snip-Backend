@@ -156,13 +156,22 @@ def test_expired_link_410(client, db_session, make_url):
     assert db_session.query(Click).count() == 0
 
 
-def test_deleted_link_404(client, db_session, make_url):
+def test_deleted_link_410(client, db_session, make_url):
     make_url(deleted_at=datetime.utcnow())
 
     res = get(client, "/sogang")
 
-    assert_html_page(res, 404, "존재하지 않는 링크입니다")
+    assert_html_page(res, 410, "삭제된 링크입니다")
     assert db_session.query(Click).count() == 0
+
+
+def test_deleted_wins_over_expired(client, make_url):
+    make_url(
+        expires_at=datetime.utcnow() - timedelta(days=1),
+        deleted_at=datetime.utcnow(),
+    )
+
+    assert_html_page(get(client, "/sogang"), 410, "삭제된 링크입니다")
 
 
 def test_unknown_code_is_not_recorded(client, db_session):

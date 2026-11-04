@@ -1,8 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import CurrentUser
+from app.api.deps import CurrentUser, OwnedLink
 from app.core.db import DbSession
 from app.schemas.common import DataResponse
 from app.schemas.link import Link, LinkCreateRequest, LinkList, LinkSort
@@ -45,3 +45,22 @@ def list_links(
         db, user, page=page, page_size=page_size, sort=sort
     )
     return DataResponse(data=LinkList(items=items, page=page, page_size=page_size, total=total))
+
+
+@router.delete(
+    "/{linkId}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="링크 삭제 (soft delete)",
+    responses={
+        401: {"description": "X-User-Id 헤더 없음 또는 알 수 없는 사용자"},
+        404: {"description": "존재하지 않거나, 내 소유가 아니거나, 이미 삭제된 링크"},
+    },
+)
+def delete_link(link: OwnedLink, db: DbSession) -> Response:
+    """삭제한 링크는 목록·분석에서 빠지고, 단축 주소로 접속하면 410 안내 페이지가 뜬다.
+
+    이미 삭제된 링크를 다시 지우면 404 를 준다. 남의 링크·없는 링크와 구분하지 않는다.
+    """
+    link_service.delete_link(db, link)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
