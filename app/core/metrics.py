@@ -9,7 +9,10 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
-# 기본 전역 레지스트리를 쓰면 테스트끼리 값이 섞이고 재등록 시 중복 에러가 난다.
+# prometheus_client 의 기본 레지스트리 대신 전용 레지스트리를 쓴다.
+# 기본 레지스트리에는 프로세스·GC 수집기가 자동으로 붙어 /metrics 출력에 섞이기 때문.
+# 이 레지스트리도 모듈 전역이라 테스트 사이에 값이 누적된다. 테스트는 절대값 대신
+# 호출 전후의 증가분을 비교해야 한다.
 REGISTRY = CollectorRegistry()
 
 REQUEST_COUNT = Counter(

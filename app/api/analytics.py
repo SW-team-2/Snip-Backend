@@ -33,10 +33,11 @@ def get_analytics(
 
     차트마다 따로 호출하면 집계 시점이 어긋나고 프론트의 로딩 상태 관리도 복잡해진다.
     """
-    total_clicks = (
-        db.scalar(select(func.count(Click.id)).where(Click.url_id == link.id)) or 0
-    )
+    # 집계 지연은 분석 응답에 필요한 DB 집계 전체(누적 클릭 수 + 대시보드 집계)를 잰다.
     with observe_analytics_duration():
+        total_clicks = (
+            db.scalar(select(func.count(Click.id)).where(Click.url_id == link.id)) or 0
+        )
         data = analytics_service.build(db, link.id, visit_time_granularity)
     data["link"] = link_service.to_link(link, total_clicks)
     return DataResponse(data=Analytics(**data))
