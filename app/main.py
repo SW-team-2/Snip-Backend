@@ -5,6 +5,7 @@ from app import __version__
 from app.api import analytics, links, ops, redirect, users
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
+from app.core.metrics import MetricsMiddleware
 
 app = FastAPI(title="Snip API", version=__version__)
 
@@ -19,6 +20,8 @@ app.add_middleware(
     allow_headers=["X-User-Id", "Content-Type"],
     max_age=600,
 )
+# 메트릭 미들웨어가 가장 바깥에 있어야 CORS 처리까지 포함한 전체 응답 시간을 잰다.
+app.add_middleware(MetricsMiddleware)
 
 app.include_router(ops.router)
 app.include_router(users.router)

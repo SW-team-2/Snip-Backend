@@ -6,6 +6,7 @@ sqlalchemy>=2.0,<2.1
 psycopg2-binary>=2.9
 alembic>=1.13
 user-agents>=2.2
+prometheus-client>=0.20
 
 # dev
 pytest>=8.0
