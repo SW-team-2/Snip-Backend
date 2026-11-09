@@ -264,3 +264,27 @@ def test_change_rate_compares_this_week_to_last_week(db_session, link):
 
     assert result["summary"]["total_clicks"]["value"] == 2
     assert result["summary"]["total_clicks"]["change_rate"] == 100.0
+
+
+def _analytics_duration_count() -> float:
+    from app.core.metrics import REGISTRY
+
+    return REGISTRY.get_sample_value("snip_analytics_duration_seconds_count") or 0.0
+
+
+def test_analytics_call_records_duration(client, me, link):
+    # 레지스트리가 모듈 전역이라 다른 테스트의 값이 남아 있으므로 증가분으로 확인한다.
+    before = _analytics_duration_count()
+
+    res = get(client, me, link)
+
+    assert res.status_code == 200
+    assert _analytics_duration_count() == before + 1
+
+
+def test_rejected_analytics_call_does_not_record_duration(client, link):
+    before = _analytics_duration_count()
+
+    client.get(f"/api/links/{link.id}/analytics")  # X-User-Id 없음 -> 401
+
+    assert _analytics_duration_count() == before

@@ -13,8 +13,8 @@ from app.main import app
 SPEC_PATH = Path(__file__).resolve().parents[1] / "docs" / "api" / "openapi.yaml"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 
-# 스펙에는 있지만 아직 main 에 머지되지 않은 엔드포인트. 머지되면 여기서 지운다.
-PENDING_IN_CODE = {("/metrics", "get")}
+# 스펙에는 있지만 아직 구현되지 않은 엔드포인트. 구현되면 여기서 지운다.
+PENDING_IN_CODE: set[tuple[str, str]] = set()
 
 
 def _spec_operations() -> set[tuple[str, str]]:
