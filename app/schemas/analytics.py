@@ -56,7 +56,7 @@ class Referrers(CamelModel):
     range: ReferrerRange
     series: list[ReferrerPoint]
     categories: list[NamedPercentage] = Field(
-        description="상위 N개 유입경로 비율. 서버가 계산해 보낸다"
+        description="상위 N개 유입경로 + Others 비율. 합계 100. 서버가 계산해 보낸다"
     )
 
 

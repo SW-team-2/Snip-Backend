@@ -54,9 +54,11 @@ info:
 
     ## 변경 이력
 
+    - 0.4.1 — 분석 유입 경로: categories 에 Others 포함(합계 100), 호스트를 서비스 이름으로 통합,
+      최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.0
+  version: 0.4.1
 
 servers:
   - url: http://localhost:8000
@@ -226,7 +228,9 @@ paths:
         - `totalClicks` / `uniqueVisitors` — **이번 주**(월 00:00 KST 시작) 집계, `changeRate` 는 지난 주 대비
         - `trend` — 최근 7일 일별 값 (값이 0인 날도 생략하지 않음)
         - `activeVisitors` — 최근 5분 distinct `visitorHash`
-        - `referrers` — 최근 7일 고정
+        - `referrers` / `visitTimes` — 최근 7일 고정 (6일 전 00:00 ~ 지금, `trend` 와 같은 7일)
+        - 유입 경로 이름은 서비스 이름으로 묶는다 (`instagram.com`, `l.instagram.com` -> `Instagram`).
+          목록에 없는 사이트는 `www.` 만 뗀 호스트, Referer 가 없으면 `Direct`
       operationId: getLinkAnalytics
       responses:
         '200':
@@ -611,10 +615,7 @@ components:
               format: date
         series:
           type: array
-          description: |
-            일자별 유입 경로 분포.
-            **구조 미확정** — 유입 경로 이름을 키로 두는 형태(`{"Instagram": 200000}`)와
-            아래 배열 형태 중 프론트 판단을 기다리는 중.
+          description: 일자별 유입 경로 분포. 항목은 기간 전체 기준 상위 N개 + `Others`.
           items:
             type: object
             required: [date, day, items]
@@ -638,7 +639,9 @@ components:
                       type: integer
         categories:
           type: array
-          description: 기간 전체 유입 경로 비율. 없으면 `Direct`, 상위 N 밖은 `Others`.
+          description: |
+            기간 전체 유입 경로 비율 (소수 첫째 자리, 합계 100.0).
+            상위 5개 뒤에 나머지를 합친 `Others` 가 붙는다 (나머지가 있을 때만). Referer 가 없으면 `Direct`.
           items:
             type: object
             required: [name, percentage]
