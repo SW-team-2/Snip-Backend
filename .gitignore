@@ -37,3 +37,6 @@ data/*.mmdb
 # OS
 .DS_Store
 Thumbs.db
+
+# k6 부하테스트 결과
+loadtest/results/

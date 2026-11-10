@@ -18,3 +18,4 @@ Jenkinsfile
 sonar-project.properties
 coverage.xml
 .scannerwork/
+loadtest/
