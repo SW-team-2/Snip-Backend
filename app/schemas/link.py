@@ -8,10 +8,13 @@ from pydantic import Field, field_validator
 from app.schemas.common import CamelModel, UtcDatetime, user_message_error
 
 ORIGINAL_URL_MAX_LENGTH = 2048
-CODE_PATTERN = re.compile(r"^[A-Za-z0-9_-]{4,16}$")
+# 최대 길이는 DB 컬럼 urls.code(VARCHAR(10)) 와 같아야 한다. 늘리려면 마이그레이션부터.
+CODE_MIN_LENGTH = 4
+CODE_MAX_LENGTH = 10
+CODE_PATTERN = re.compile(rf"^[A-Za-z0-9_-]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}}}$")
 
 # 서버가 이미 쓰는 경로와 겹치는 코드. GET /{code} 보다 먼저 매칭되어 리다이렉트가 안 된다.
-# 코드 패턴(4~16자, 영숫자·_·-)에 맞는 경로만 적는다. 새 경로를 추가하면 여기도 추가할 것.
+# 코드 패턴(4~10자, 영숫자·_·-)에 맞는 경로만 적는다. 새 경로를 추가하면 여기도 추가할 것.
 RESERVED_CODES = frozenset({"docs", "redoc", "healthz", "metrics"})
 
 
@@ -58,7 +61,8 @@ class LinkCreateRequest(CamelModel):
             return None
         if not CODE_PATTERN.fullmatch(value):
             raise user_message_error(
-                "코드는 영문, 숫자, _, - 를 사용해 4~16자로 입력해 주세요.",
+                f"코드는 영문, 숫자, _, - 를 사용해 "
+                f"{CODE_MIN_LENGTH}~{CODE_MAX_LENGTH}자로 입력해 주세요.",
                 status_code=400,
                 code="INVALID_CODE_FORMAT",
             )

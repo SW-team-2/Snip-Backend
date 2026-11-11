@@ -390,3 +390,25 @@ def test_rejected_analytics_call_does_not_record_duration(client, link):
     client.get(f"/api/links/{link.id}/analytics")  # X-User-Id 없음 -> 401
 
     assert _analytics_duration_count() == before
+
+
+def test_change_rate_compares_same_period_of_last_week(db_session, link):
+    """지난주 중 '지금으로부터 7일 전' 이후의 클릭은 비교 대상에서 뺀다."""
+    kst = ZoneInfo("Asia/Seoul")
+    now = datetime(2026, 11, 11, 12, 0, tzinfo=kst)  # 수요일 12:00 KST
+    clicks = [
+        (datetime(2026, 11, 10, 10, 0, tzinfo=kst), "this-tue"),  # 이번 주
+        (datetime(2026, 11, 3, 10, 0, tzinfo=kst), "last-tue"),  # 지난주 같은 기간 안
+        (datetime(2026, 11, 4, 12, 0, tzinfo=kst), "last-wed-noon"),  # 정확히 7일 전 = 경계 밖
+        (datetime(2026, 11, 5, 10, 0, tzinfo=kst), "last-thu"),  # 지난주 같은 기간 밖
+    ]
+    for when, visitor in clicks:
+        db_session.add(Click(url_id=link.id, clicked_at=_at(when), visitor_hash=visitor))
+    db_session.commit()
+
+    summary = analytics_service.build(db_session, link.id, now=now)["summary"]
+
+    # 이번 주 1건 vs 지난주 같은 기간 1건 -> 0%. 지난주 전체(3건)와 비교하면 -66.67% 였다.
+    assert summary["total_clicks"]["value"] == 1
+    assert summary["total_clicks"]["change_rate"] == 0.0
+    assert summary["unique_visitors"]["change_rate"] == 0.0
