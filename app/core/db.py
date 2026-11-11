@@ -19,7 +19,10 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
-DbSession = Annotated[Session, Depends(get_db)]
+# scope="function": 엔드포인트 함수가 끝나는 즉시 세션을 닫는다 (응답 전송·백그라운드 작업보다 먼저).
+# 기본값(request)이면 백그라운드 작업이 끝날 때까지 연결을 붙잡아, 리다이렉트 1건이 연결 2개를 쓰고
+# 동시 요청이 몰리면 연결 풀이 서로를 기다리는 교착 상태가 된다.
+DbSession = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def get_session_factory() -> sessionmaker[Session]:
