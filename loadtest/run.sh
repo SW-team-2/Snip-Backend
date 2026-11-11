@@ -4,7 +4,7 @@
 # 사용법:
 #   BASE_URL=http://<팀서버IP>:5003 ./loadtest/run.sh <smoke|load|stress|soak> [라벨]
 #
-#   라벨: 결과 파일 이름에 붙일 이름 (예: baseline, lb, cache, sharding). 기본 test
+#   라벨: 결과 파일 이름에 붙일 이름 (예: baseline, lb, cache, replica). 기본 test
 #   그 밖의 환경변수(MIX, RATE, MAX_RATE, SOAK_DURATION, LINKS, SKEW)는 그대로 k6 에 전달된다.
 #   K6_IMAGE: 전후 비교 중에는 k6 버전이 바뀌지 않도록 버전을 고정해서 쓰는 것을 권장
 #             (예: K6_IMAGE=grafana/k6:<처음 실행 때 출력된 버전>)
