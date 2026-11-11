@@ -1,6 +1,7 @@
 """GET /api/links/{linkId}/analytics: 대시보드 지표 일괄 조회."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -176,8 +177,8 @@ def test_referrer_percentages_are_calculated_by_server(client, db_session, me, l
     categories = get(client, me, link).json()["data"]["referrers"]["categories"]
 
     assert categories == [
-        {"name": "instagram.com", "percentage": 75.0},
-        {"name": "google.com", "percentage": 25.0},
+        {"name": "Instagram", "percentage": 75.0},
+        {"name": "Google", "percentage": 25.0},
     ]
 
 
@@ -188,7 +189,7 @@ def test_referrer_series_covers_seven_days(client, db_session, me, link):
 
     assert len(series) == 7
     assert set(series[0]) == {"date", "day", "items"}
-    assert series[-1]["items"] == [{"name": "instagram.com", "value": 1}]
+    assert series[-1]["items"] == [{"name": "Instagram", "value": 1}]
 
 
 def test_referrers_beyond_top_n_are_folded_into_others(client, db_session, me, link):
@@ -199,10 +200,82 @@ def test_referrers_beyond_top_n_are_folded_into_others(client, db_session, me, l
 
     data = get(client, me, link).json()["data"]["referrers"]
 
-    assert len(data["categories"]) == 5
     today = data["series"][-1]["items"]
     assert today[-1]["name"] == "Others"
     assert today[-1]["value"] == 2 + 1  # site5(2회) + site6(1회)
+    # categories 도 series 와 같이 상위 5개 + Others, 합계 100
+    assert [c["name"] for c in data["categories"]] == [
+        "site0.com",
+        "site1.com",
+        "site2.com",
+        "site3.com",
+        "site4.com",
+        "Others",
+    ]
+    assert data["categories"][-1]["percentage"] == 10.7  # 3 / 28
+    assert round(sum(c["percentage"] for c in data["categories"]), 1) == 100.0
+
+
+def test_categories_have_no_others_when_five_or_fewer(client, db_session, me, link):
+    for i in range(5):
+        add_click(db_session, link, referrer=f"site{i}.com")
+
+    categories = get(client, me, link).json()["data"]["referrers"]["categories"]
+
+    assert len(categories) == 5
+    assert "Others" not in [c["name"] for c in categories]
+
+
+def test_subdomains_of_same_service_are_merged(client, db_session, me, link):
+    add_click(db_session, link, referrer="l.instagram.com")
+    add_click(db_session, link, referrer="instagram.com")
+    add_click(db_session, link, referrer="www.instagram.com")
+
+    data = get(client, me, link).json()["data"]["referrers"]
+
+    assert data["categories"] == [{"name": "Instagram", "percentage": 100.0}]
+    assert data["series"][-1]["items"] == [{"name": "Instagram", "value": 3}]
+
+
+@pytest.mark.parametrize(
+    ("host", "expected"),
+    [
+        ("instagram.com", "Instagram"),
+        ("l.instagram.com", "Instagram"),
+        ("m.facebook.com", "Facebook"),
+        ("t.co", "X"),
+        ("x.com", "X"),
+        ("www.youtube.com", "YouTube"),
+        ("www.google.com", "Google"),
+        ("www.google.co.kr", "Google"),
+        ("search.naver.com", "Naver"),
+        ("m.blog.naver.com", "Naver"),
+        ("everytime.kr", "Everytime"),
+        ("www.example.com", "example.com"),
+        ("blog.example.com", "blog.example.com"),
+        ("notinstagram.com", "notinstagram.com"),  # 접미사만 같다고 묶지 않는다
+        ("googleusercontent.com", "googleusercontent.com"),
+        (None, "Direct"),
+        ("", "Direct"),
+    ],
+)
+def test_referrer_name(host, expected):
+    assert analytics_service.referrer_name(host) == expected
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [[1, 1, 1], [2, 1], [7, 6, 5, 4, 3, 3], [1], [999, 1], [1, 1, 1, 1, 1, 1, 1]],
+)
+def test_percentages_always_sum_to_100(counts):
+    result = analytics_service.percentages(counts)
+
+    assert round(sum(result), 1) == 100.0
+    assert all(round(p, 1) == p for p in result)
+
+
+def test_percentages_of_nothing_are_zero():
+    assert analytics_service.percentages([0, 0]) == [0.0, 0.0]
 
 
 # --- 방문 시간대 ----------------------------------------------------------
@@ -264,6 +337,35 @@ def test_change_rate_compares_this_week_to_last_week(db_session, link):
 
     assert result["summary"]["total_clicks"]["value"] == 2
     assert result["summary"]["total_clicks"]["change_rate"] == 100.0
+
+
+def _at(local: datetime) -> datetime:
+    """KST 시각 -> DB 저장 형식(시간대 없는 UTC)."""
+    return local.astimezone(UTC).replace(tzinfo=None)
+
+
+def test_last_seven_days_start_at_midnight_six_days_ago(db_session, link):
+    """지난주 같은 요일의 클릭은 최근 7일(유입 경로·방문 시간대)에 들어가지 않는다."""
+    kst = ZoneInfo("Asia/Seoul")
+    now = datetime(2026, 11, 9, 12, 0, tzinfo=kst)  # 월요일 12:00 KST
+    last_monday_afternoon = datetime(2026, 11, 2, 14, 0, tzinfo=kst)  # now - 7일 보다 늦음
+    six_days_ago_midnight = datetime(2026, 11, 3, 0, 30, tzinfo=kst)  # 화요일 00:30
+    db_session.add_all(
+        [
+            Click(url_id=link.id, clicked_at=_at(last_monday_afternoon), referrer="old.com"),
+            Click(url_id=link.id, clicked_at=_at(six_days_ago_midnight), referrer="new.com"),
+        ]
+    )
+    db_session.commit()
+
+    result = analytics_service.build(db_session, link.id, now=now)
+
+    referrers = result["referrers"]
+    assert referrers["range"]["from"] == date(2026, 11, 3)
+    assert referrers["categories"] == [{"name": "new.com", "percentage": 100.0}]
+    visit_times = {p["label"]: p["value"] for p in result["visit_times"]["series"]}
+    assert visit_times["월"] == 0  # 오늘(월) 막대가 지난주 월요일 클릭으로 부풀지 않는다
+    assert visit_times["화"] == 1
 
 
 def _analytics_duration_count() -> float:
