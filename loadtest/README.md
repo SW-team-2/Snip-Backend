@@ -85,6 +85,21 @@ MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
 
 결과는 `loadtest/results/<날짜시각>-<라벨>-<종류>-<묶음>.json` 으로 저장됩니다. 라벨은 단계마다 `baseline`, `lb`, `cache`, `sharding` 처럼 바꿔 주세요.
 
+### 그래프로 보기 (k6 웹 대시보드)
+
+요약(JSON)의 p95 는 **테스트 시작부터의 누적값**이라, 응답 시간이 언제부터 늘었는지는 알 수 없습니다. 시간에 따른 RPS · 응답 시간 · 에러 그래프는 대시보드로 봅니다.
+
+- **끝난 뒤 보기**: 같은 이름의 `.html` 파일이 `results/` 에 함께 저장됩니다. 내 PC 로 가져와 브라우저로 엽니다 (인터넷 연결 불필요).
+  ```bash
+  scp <계정>@<Jenkins서버>:~/snip-loadtest/loadtest/results/*.html ~/Downloads/
+  ```
+- **실시간으로 보기**: 대시보드는 Jenkins 서버 안(`127.0.0.1:5665`)에서만 열립니다. 내 PC 에서 SSH 터널을 연 뒤 브라우저에서 `http://localhost:5665` 에 접속합니다.
+  ```bash
+  ssh -L 5665:localhost:5665 <계정>@<Jenkins서버>
+  ```
+- 대시보드는 **테스트가 실행되는 동안만** 열려 있습니다. 끝난 뒤에는 `.html` 파일로 봅니다.
+- 테스트가 너무 짧으면(수십 초 이하) 데이터가 부족해 `.html` 이 만들어지지 않습니다. 1분인 `smoke` 이상은 정상적으로 생성됩니다.
+
 ---
 
 ## 3. 공정한 비교를 위한 규칙
@@ -104,7 +119,7 @@ k6 결과만으로는 **어디가 병목인지** 알 수 없습니다. 테스트
 
 | 대상 | 지표 | 확인 방법 |
 | --- | --- | --- |
-| k6 | RPS, p50 · p95 · p99, 에러율 | `results/*.json`, 실행 화면 |
+| k6 | RPS, p50 · p95 · p99, 에러율 | `results/*.json`, `results/*.html`(시간별 그래프), 실행 화면 |
 | 백엔드 | 요청 수, 응답 시간, 통계 집계 시간 | `GET /metrics` (Prometheus 형식) |
 | 백엔드 · DB 컨테이너 | CPU, 메모리 | 팀 서버에서 `docker stats snip-dev-api snip-dev-db` |
 | DB | 현재 연결 수 | `docker exec snip-dev-db psql -U snip -d snip -c "select count(*) from pg_stat_activity"` |
