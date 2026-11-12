@@ -1,4 +1,0 @@
-[submodule "external/2gether"]
-	path = external/2gether
-	url = https://github.com/SW-team-2/2gether.git
-	ignore = untracked

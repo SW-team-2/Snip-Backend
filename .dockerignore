@@ -13,4 +13,9 @@ data/
 Dockerfile
 .dockerignore
 docker-compose.yml
+docker-compose.override.yml
 Jenkinsfile
+sonar-project.properties
+coverage.xml
+.scannerwork/
+loadtest/

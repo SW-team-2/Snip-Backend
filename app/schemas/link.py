@@ -91,3 +91,15 @@ class Link(CamelModel):
     expires_at: UtcDatetime | None
     status: LinkStatus
     total_clicks: int = Field(description="누적 클릭 수")
+
+
+LinkSort = Literal["createdAtDesc", "createdAtAsc", "clicksDesc"]
+
+
+class LinkList(CamelModel):
+    """목록 조회 응답. 삭제된 링크는 포함하지 않는다."""
+
+    items: list[Link]
+    page: int
+    page_size: int
+    total: int = Field(description="필터를 적용한 전체 개수(이 페이지 개수가 아니다)")

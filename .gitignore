@@ -17,7 +17,11 @@ env/
 # Test / coverage
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
+
+# SonarQube scanner 작업 폴더
+.scannerwork/
 
 # Type checker / linter cache
 .mypy_cache/
@@ -33,3 +37,6 @@ data/*.mmdb
 # OS
 .DS_Store
 Thumbs.db
+
+# k6 부하테스트 결과
+loadtest/results/

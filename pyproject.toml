@@ -1,11 +1,15 @@
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-# 서브모듈로 연결한 다른 레포의 코드는 검사하지 않는다.
-extend-exclude = ["external"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+# coverage.xml 에 파일 경로를 app/main.py 처럼 상대경로로 기록한다.
+# 테스트는 컨테이너(/app)에서 돌고 SonarQube 분석은 Jenkins 작업 폴더에서 돌기 때문에,
+# 절대경로로 기록되면 SonarQube 가 파일을 찾지 못해 커버리지가 0% 로 나온다.
+relative_files = true
