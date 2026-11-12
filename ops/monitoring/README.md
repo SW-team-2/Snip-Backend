@@ -1,0 +1,107 @@
+# 운영 모니터링 스택
+
+운영(prod) API 의 메트릭·로그를 수집하고, 장애 조건에서 Discord 로 알림을 보낸다.
+
+| 컨테이너 | 역할 | 접근 |
+| --- | --- | --- |
+| `snip-prometheus` | `snip-api:8000/metrics` 수집(15초), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-alertmanager` | 알림 묶기·반복 제어 후 Discord 전송 | 내부 `:9093` |
+| `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
+| `snip-alloy` | Docker 로그 중 `snip-api`, `snip-db` 만 Loki 로 전송 | 내부 `:12345` |
+| `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
+
+```
+snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ Discord
+   │ 컨테이너 로그                    │
+   └──▶ snip-alloy ──▶ snip-loki      └──▶ snip-grafana ◀── snip-loki
+         (모두 snip-monitoring 네트워크)
+```
+
+- 팀 서버는 다른 팀 컨테이너가 함께 도는 **공용 서버**다. 수집 대상은 이름으로 `snip-api`, `snip-db` 만 허용한다 (`alloy/config.alloy`, `prometheus/prometheus.yml`).
+- 데이터소스와 대시보드는 **파일이 원본**이다 (`grafana/provisioning`, `grafana/dashboards`). UI 에서 고친 대시보드는 JSON 으로 내보내 커밋한다.
+
+## 알림 규칙 (`prometheus/rules/snip-api.yml`)
+
+| 알림 | 조건 | 심각도 |
+| --- | --- | --- |
+| `SnipApiDown` | 메트릭 수집 실패 1분 | critical |
+| `SnipHigh5xxRate` | 5xx 비율 > 5% 2분 (초당 0.05건 이상일 때만) | critical |
+| `SnipRedirectLatencyHigh` | `GET /{code}` p95 > 300ms 5분 | warning |
+| `SnipAnalyticsLatencyHigh` | 분석 API p95 > 1s 5분 | warning |
+| `SnipClickRecordFailures` | 클릭 저장 실패가 5분 안에 1건 이상, 2분 지속 | warning |
+
+지연 기준은 `loadtest/README.md` 의 합격 기준과 같다. `SnipApiDown` 이 울리는 동안에는 나머지 알림을 보내지 않는다.
+
+## 팀 서버 적용 (최초 1회, 기존 Grafana 이전)
+
+기존 Grafana(compose 프로젝트 `grafana`, 볼륨 `grafana_grafana-data`)를 이 compose 로 옮긴다. **데이터 볼륨은 그대로 이어 쓰므로 사용자·설정이 유지된다.**
+
+```bash
+# 0) 실행 중인 Grafana 버전이 docker-compose.yml 의 태그(13.0.2)와 같은지 확인한다
+docker exec snip-grafana grafana server -v
+
+# 1) 기존 설정 백업
+cp -a ~/snip-monitoring ~/snip-monitoring.bak-$(date +%Y%m%d)
+
+# 2) 기존 Grafana 중지 (-v 를 붙이지 않는다. 붙이면 데이터 볼륨이 지워진다)
+docker compose -p grafana down
+
+# 3) 레포의 ops/monitoring 을 서버로 복사 (로컬에서 실행)
+rsync -av --exclude secrets --exclude .env ops/monitoring/ <계정>@<팀서버>:~/snip-monitoring/
+
+# 4) 비밀값 생성 (서버에서). Alertmanager 는 nobody 사용자로 실행되므로 파일은 644, 폴더는 700 으로 막는다
+mkdir -p ~/snip-monitoring/secrets && chmod 700 ~/snip-monitoring/secrets
+printf '%s' '<Discord webhook URL>' > ~/snip-monitoring/secrets/discord_webhook_url
+chmod 644 ~/snip-monitoring/secrets/discord_webhook_url
+# 기존 Grafana 에 환경변수(GF_*)를 썼다면 ~/snip-monitoring/.env 로 옮긴다
+
+# 5) 기동
+cd ~/snip-monitoring && docker compose up -d
+```
+
+> `secrets/discord_webhook_url` 이 없으면 Docker 가 같은 이름의 **빈 폴더**를 만들고 Alertmanager 가 시작하지 못한다. 4) 를 먼저 한다.
+
+## 확인
+
+```bash
+# 수집 대상이 up 인지
+docker exec snip-prometheus wget -qO- localhost:9090/api/v1/targets | grep -o '"health":"[a-z]*"'
+# 로그가 들어오는지 (snip-api, snip-db 가 보여야 함)
+docker exec snip-grafana wget -qO- http://snip-loki:3100/loki/api/v1/label/container/values
+# Alloy 오류 (docker.sock 권한 문제 등)
+docker logs snip-alloy 2>&1 | grep -iE 'level=(error|warn)'
+```
+
+Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)**.
+
+## 설정 변경
+
+| 변경 | 반영 |
+| --- | --- |
+| Prometheus 설정·규칙 | `docker exec snip-prometheus wget -qO- --post-data='' localhost:9090/-/reload` |
+| Alertmanager | `docker compose restart alertmanager` |
+| Alloy · Loki | `docker compose restart alloy` / `loki` |
+| Grafana 대시보드 JSON | 30초 내 자동 반영 |
+
+변경 전 검증:
+
+```bash
+docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+docker run --rm -v "$PWD/loki/loki.yml:/etc/loki/loki.yml:ro" grafana/loki:3.5.3 -config.file=/etc/loki/loki.yml -verify-config
+docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/alloy/config.alloy
+```
+
+## 로그 검색 (Grafana Explore → Loki)
+
+`snip-api` 로그는 JSON 이고 `level` 만 라벨이다. 나머지 필드는 `| json` 으로 꺼내 거른다.
+
+```logql
+{container="snip-api", level="error"}                                   # 에러 로그
+{container="snip-api"} | json | logger="snip.access" | status >= 500    # 5xx 요청
+{container="snip-api"} | json | route="/{code}" | duration_ms > 300     # 느린 리다이렉트
+{container="snip-api"} |= "<X-Request-Id 값>"                            # 요청 하나 추적
+```
+
+## 이후 작업
+
+- Alertmanager 수신처를 AI 분석 에이전트로 변경 (#29, 지금은 Discord 직접 전송)

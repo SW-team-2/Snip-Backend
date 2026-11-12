@@ -1,0 +1,9 @@
+apiVersion: 1
+
+providers:
+  - name: snip
+    folder: Snip
+    type: file
+    allowUiUpdates: false   # 대시보드 원본은 레포의 JSON. UI 에서 고쳤다면 JSON 으로 내보내 커밋한다.
+    options:
+      path: /var/lib/grafana/dashboards
