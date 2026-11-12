@@ -4,7 +4,7 @@ route:
   receiver: discord
   group_by: [alertname]
   group_wait: 30s        # 같은 알림이 묶일 시간을 준 뒤 첫 전송
-  group_interval: 5m     # 묶음에 새 알림이 생겼을 때 다시 보내는 간격
+  group_interval: 1m     # 묶음에 새 알림이 생겼을 때 다시 보내는 간격
   repeat_interval: 3h    # 해결되지 않은 알림을 다시 알리는 간격
 
 receivers:
