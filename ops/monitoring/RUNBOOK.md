@@ -11,10 +11,24 @@
 docker ps --filter name='^snip-(api|db)$' --format '{{.Names}}\t{{.Status}}\t{{.Image}}'   # 상태·재시작·이미지
 docker logs --since 15m snip-api 2>&1 | grep '"level": "error"' | tail -20            # 최근 에러 로그
 grep '^APP_IMAGE=' ~/snip-backend/.env                                                  # 현재 배포 이미지
+~/snip-backend/deployctl.sh history 5                                                  # 최근 배포·롤백 이력
 ```
 
-- 최근 배포 직후라면 Jenkins 빌드 이력에서 직전 태그(`prod-<번호>`)를 확인한다. 배포가 원인으로 보이면 직전 태그로 되돌리는 것을 검토한다 (마이그레이션이 포함된 배포는 스키마가 되돌아가지 않으므로 바로 되돌리지 않는다).
+- 최근 배포가 원인으로 보이면 직전 태그로 롤백을 검토한다. 아래 "롤백" 절 참고.
 - 에러 로그의 `request_id` 로 같은 요청의 다른 로그를 찾는다: Grafana Explore → Loki → `{container="snip-api"} |= "<request_id>"`.
+
+### 롤백
+
+```bash
+cd ~/snip-backend
+./deployctl.sh history                                    # 직전 정상 배포 태그(prod-<번호>) 확인
+./deployctl.sh rollback prod-<번호> --dry-run              # 검사만 (이력·마이그레이션 보호)
+./deployctl.sh rollback prod-<번호> --reason "<알림 이름·증상>"
+```
+
+- 종료 코드 `3`(마이그레이션 보호)이면 자동 롤백하지 않는다. 스키마가 바뀐 배포라 코드만 되돌리면 더 깨질 수 있다. 팀과 상의한다.
+- 헬스 체크에 실패하면 스크립트가 원래 이미지로 되돌린다(종료 코드 `1`).
+- **롤백은 다음 Jenkins 배포가 덮어쓴다.** 수정이 `main` → `deploy` 로 릴리스될 때까지 `deploy` push 를 멈춘다. 자세한 내용: [`ops/scripts/README.md`](../scripts/README.md)
 
 ## SnipApiDown
 
@@ -28,7 +42,7 @@ grep '^APP_IMAGE=' ~/snip-backend/.env                                          
 
 **조치**
 - 컨테이너가 꺼져 있음: `cd ~/snip-backend && docker compose up -d --no-deps fastapi-app`
-- 배포 직후 시작 실패: 직전 이미지 태그로 되돌린다 (`.env` 의 `APP_IMAGE` 수정 후 위 명령)
+- 배포 직후 시작 실패: 직전 태그로 롤백한다 ("공통 → 롤백")
 - API 는 정상, 수집만 실패: `cd ~/snip-monitoring && docker compose up -d prometheus` (운영 compose 를 다시 만들면 네트워크가 새로 생겨 연결이 끊길 수 있다)
 
 이 알림이 울리는 동안 5xx·지연·클릭 저장 실패 알림은 보내지 않는다(inhibit).
@@ -47,7 +61,7 @@ grep '^APP_IMAGE=' ~/snip-backend/.env                                          
 
 **조치**
 - DB 컨테이너 문제: `docker ps -a --filter name='^snip-db$'`, `docker logs --tail 100 snip-db` 확인 후 `cd ~/snip-backend && docker compose up -d db`
-- 배포가 원인: 직전 이미지 태그로 되돌린다
+- 배포가 원인: 직전 태그로 롤백한다 ("공통 → 롤백")
 - 연결 고갈 + 트래픽 급증: 지연 알림 항목 참고
 
 ## SnipRedirectLatencyHigh
@@ -62,7 +76,7 @@ grep '^APP_IMAGE=' ~/snip-backend/.env                                          
 
 **조치**
 - 트래픽 급증이 원인이고 에러가 없으면 지켜본다. 부하테스트(`loadtest/`)를 운영에 돌리고 있지 않은지 확인한다 (부하테스트 대상은 개발 5003)
-- 배포 직후부터라면 직전 이미지 태그로 되돌린다
+- 배포 직후부터라면 직전 태그로 롤백한다 ("공통 → 롤백")
 
 ## SnipAnalyticsLatencyHigh
 
@@ -88,4 +102,4 @@ grep '^APP_IMAGE=' ~/snip-backend/.env                                          
 
 **조치**
 - DB 문제면 DB 를 복구한다. 실패한 동안의 클릭은 되살릴 수 없으므로 장애 시간대를 기록해 둔다 (통계 해석 시 참고)
-- 코드·스키마 문제면 직전 이미지 태그로 되돌린다
+- 코드·스키마 문제면 직전 태그로 롤백한다 ("공통 → 롤백")
