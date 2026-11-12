@@ -6,7 +6,7 @@
 --     -v links=10000 -v clicks=500000 -v skew=3 < seed.sql
 --
 --   links : 미리 만들 단축 링크 수. 코드는 lt000001 ~ lt0NNNNN (k6 스크립트와 같은 규칙)
---   clicks: 미리 쌓아 둘 클릭 수. 샤딩 효과를 보려면 수백만 건 이상 권장
+--   clicks: 미리 쌓아 둘 클릭 수
 --   skew  : 인기 링크 쏠림 정도. 클수록 앞번호 링크에 클릭이 몰린다 (k6 의 SKEW 와 같은 값 사용)
 
 \set ON_ERROR_STOP on

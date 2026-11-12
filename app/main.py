@@ -3,7 +3,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
 from app.api import analytics, links, ops, redirect, users
+from app.core.concurrency import ConcurrencyLimitMiddleware
 from app.core.config import get_settings
+from app.core.db import MAX_CONCURRENT_REQUESTS
 from app.core.exceptions import register_exception_handlers
 from app.core.metrics import MetricsMiddleware
 
@@ -12,6 +14,14 @@ app = FastAPI(title="Snip API", version=__version__)
 # 에러 처리 미들웨어가 CORS 보다 안쪽에 있어야 500 응답에도 CORS 헤더가 붙는다.
 # (나중에 추가한 미들웨어가 바깥쪽이 된다)
 register_exception_handlers(app)
+# 동시 처리 요청 수 제한. 가장 안쪽에 두어 CORS preflight 는 기다리지 않고,
+# 메트릭의 응답 시간에는 입구에서 기다린 시간까지 포함되게 한다.
+# /metrics 는 DB 를 쓰지 않으므로 과부하 중에도 지표를 수집할 수 있게 제외한다.
+app.add_middleware(
+    ConcurrencyLimitMiddleware,
+    limit=MAX_CONCURRENT_REQUESTS,
+    exempt_paths=frozenset({"/metrics"}),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_origin_list,
