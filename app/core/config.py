@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +14,11 @@ class Settings(BaseSettings):
     tz_display: str = "Asia/Seoul"
     # 브라우저에서 API 를 호출할 프론트엔드 주소. 여러 개면 쉼표로 구분한다.
     cors_origins: str = "http://localhost:3000"
+    # json: 운영(Loki 수집용, 한 줄에 JSON 하나) / text: 로컬에서 읽기 쉬운 형식
+    log_format: Literal["json", "text"] = "json"
+    log_level: str = "INFO"
+    # 배포 시 Jenkins 가 .env 에 넣는 이미지 이름. 태그를 snip_build_info 메트릭에 싣는다.
+    app_image: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

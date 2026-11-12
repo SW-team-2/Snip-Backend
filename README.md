@@ -94,6 +94,9 @@ TZ_DISPLAY=Asia/Seoul
 | `SHORT_BASE_URL` | 응답의 `shortUrl` 을 조립할 베이스 주소 |
 | `VISITOR_HASH_SALT` | 방문자 해시 salt. **주 단위로 교체**하며 코드·레포에 넣지 않습니다 |
 | `TZ_DISPLAY` | 집계 기준 시간대. 주 경계와 요일 라벨 계산에 사용 |
+| `LOG_FORMAT` | `json`(기본, 운영) 또는 `text`(로컬에서 읽기 쉬운 형식). `docker compose up` 로컬 실행은 `text` |
+| `LOG_LEVEL` | 로그 레벨. 기본 `INFO` |
+| `APP_IMAGE` | 배포 시 Jenkins 가 넣는 이미지 이름. 태그가 `snip_build_info` 메트릭에 실린다. 로컬에서는 비워 둔다 |
 
 ### 4. DB 마이그레이션
 
@@ -245,6 +248,39 @@ GET /{code}
 
 <br>
 
+## 📈 운영 관측 (로그 · 메트릭)
+
+운영 모니터링 스택(Prometheus · Loki · Alloy · Grafana)은 [`ops/monitoring/`](ops/monitoring/README.md) 에 있습니다.
+
+### 로그
+
+stdout 으로 **한 줄에 JSON 하나**를 남깁니다. 모든 요청에 `request_id` 가 붙고, 응답 헤더 `X-Request-Id` 로도 돌려줍니다 (요청에 형식에 맞는 `X-Request-Id` 가 있으면 이어 씁니다).
+
+```json
+{"ts": "2026-11-12T11:31:27.471+00:00", "level": "info", "logger": "snip.access", "msg": "GET /abc123 500",
+ "request_id": "04f619c1...", "method": "GET", "path": "/abc123", "route": "/{code}", "status": 500, "duration_ms": 6.1}
+```
+
+- 접근 로그(`snip.access`)는 요청마다 한 줄. `route` 는 메트릭과 같은 라우트 템플릿입니다. `/metrics` 수집 요청은 남기지 않습니다.
+- 처리되지 않은 예외는 `exc_type` · `exc_message` · `stacktrace` 필드를 가집니다.
+- 클라이언트 IP 는 로그에도 남기지 않습니다.
+
+Loki 에서 찾기: `{container="snip-api"} | json | status >= 500`, `{container="snip-api"} |= "<request_id>"`
+
+### 메트릭 (`GET /metrics`)
+
+| 메트릭 | 설명 |
+| --- | --- |
+| `snip_http_requests_total{method,path,status}` | 요청 수 |
+| `snip_http_request_duration_seconds{method,path}` | 응답 시간 |
+| `snip_analytics_duration_seconds` | 분석 집계 질의 시간 |
+| `snip_build_info{version,image_tag}` | 실행 중인 버전·이미지 태그 (값은 항상 1) |
+| `snip_unhandled_exceptions_total{exc_type}` | 500 으로 바뀐 처리되지 않은 예외 수 |
+| `snip_click_record_failures_total` | 클릭 저장 실패 수 (응답 코드에 드러나지 않음) |
+| `snip_db_pool_connections_in_use` / `_max` | DB 연결 사용량 / 최대치 |
+
+<br>
+
 ## 📁 프로젝트 구조
 
 ```
@@ -260,8 +296,10 @@ Snip-Backend/
 │   ├── models/              # SQLAlchemy 모델 (users / urls / clicks)
 │   ├── schemas/             # Pydantic 요청·응답 스키마
 │   ├── services/            # 코드 발급, UA 파싱, 방문자 해시, 집계 로직
-│   └── core/                # 설정, 예외 처리, DB 세션
+│   └── core/                # 설정, 예외 처리, DB 세션, 로그, 메트릭
 ├── alembic/                 # DB 마이그레이션
+├── ops/
+│   └── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
 ├── docs/
 │   └── api/openapi.yaml     # API 명세 원본
 ├── tests/

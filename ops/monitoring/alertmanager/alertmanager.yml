@@ -1,0 +1,19 @@
+# 지금은 Discord 로 바로 보낸다. AI 분석 에이전트가 생기면 수신처를 에이전트 webhook 으로 바꾼다.
+
+route:
+  receiver: discord
+  group_by: [alertname]
+  group_wait: 30s        # 같은 알림이 묶일 시간을 준 뒤 첫 전송
+  group_interval: 1m     # 묶음에 새 알림이 생겼을 때 다시 보내는 간격
+  repeat_interval: 3h    # 해결되지 않은 알림을 다시 알리는 간격
+
+receivers:
+  - name: discord
+    discord_configs:
+      - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
+        send_resolved: true
+
+inhibit_rules:
+  # API 가 내려가 있으면 그로 인한 지연·에러 알림은 보내지 않는다.
+  - source_matchers: [alertname="SnipApiDown"]
+    target_matchers: [alertname=~"SnipHigh5xxRate|SnipRedirectLatencyHigh|SnipAnalyticsLatencyHigh|SnipClickRecordFailures"]
