@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
@@ -366,7 +366,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "경로별 p95 응답 시간",
+      "title": "경로별 응답 시간 (p50 / p95)",
       "datasource": {
         "type": "prometheus",
         "uid": "snip-prometheus"
@@ -385,7 +385,26 @@
             "fillOpacity": 10
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^p50 .*"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    4
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -403,8 +422,17 @@
             "type": "prometheus",
             "uid": "snip-prometheus"
           },
+          "expr": "histogram_quantile(0.5, sum by (le, path) (rate(snip_http_request_duration_seconds_bucket{job=\"snip-api\"}[$__rate_interval])))",
+          "legendFormat": "p50 {{path}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "snip-prometheus"
+          },
           "expr": "histogram_quantile(0.95, sum by (le, path) (rate(snip_http_request_duration_seconds_bucket{job=\"snip-api\"}[$__rate_interval])))",
-          "legendFormat": "{{path}}"
+          "legendFormat": "p95 {{path}}"
         }
       ]
     },

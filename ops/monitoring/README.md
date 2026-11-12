@@ -30,7 +30,7 @@ snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanag
 | `SnipAnalyticsLatencyHigh` | 분석 API p95 > 1s 5분 | warning |
 | `SnipClickRecordFailures` | 클릭 저장 실패가 5분 안에 1건 이상, 2분 지속 | warning |
 
-지연 기준은 `loadtest/README.md` 의 합격 기준과 같다. `SnipApiDown` 이 울리는 동안에는 나머지 알림을 보내지 않는다.
+지연 기준은 `loadtest/README.md` 의 합격 기준과 같다. 알림별 확인·조치 순서는 [RUNBOOK.md](RUNBOOK.md) 에 있다. `SnipApiDown` 이 울리는 동안에는 나머지 알림을 보내지 않는다.
 
 ## 팀 서버 적용 (최초 1회, 기존 Grafana 이전)
 

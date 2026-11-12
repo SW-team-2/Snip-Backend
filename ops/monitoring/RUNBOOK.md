@@ -1,0 +1,91 @@
+# 알림 대응 Runbook
+
+운영 알림(`prometheus/rules/snip-api.yml`)이 왔을 때 확인하고 조치하는 순서다.
+각 알림의 `runbook_url` 이 이 문서의 해당 절을 가리킨다.
+
+명령은 팀 서버에서 실행한다. 대시보드는 Grafana **Snip / Snip API (운영)**.
+
+## 공통: 먼저 볼 것
+
+```bash
+docker ps --filter name='^snip-(api|db)$' --format '{{.Names}}\t{{.Status}}\t{{.Image}}'   # 상태·재시작·이미지
+docker logs --since 15m snip-api 2>&1 | grep '"level": "error"' | tail -20            # 최근 에러 로그
+grep '^APP_IMAGE=' ~/snip-backend/.env                                                  # 현재 배포 이미지
+```
+
+- 최근 배포 직후라면 Jenkins 빌드 이력에서 직전 태그(`prod-<번호>`)를 확인한다. 배포가 원인으로 보이면 직전 태그로 되돌리는 것을 검토한다 (마이그레이션이 포함된 배포는 스키마가 되돌아가지 않으므로 바로 되돌리지 않는다).
+- 에러 로그의 `request_id` 로 같은 요청의 다른 로그를 찾는다: Grafana Explore → Loki → `{container="snip-api"} |= "<request_id>"`.
+
+## SnipApiDown
+
+**의미:** Prometheus 가 1분 이상 `snip-api:8000/metrics` 를 읽지 못했다. API 가 내려갔거나, 응답하지 못하거나, 모니터링 네트워크 연결이 끊겼다.
+
+**확인**
+1. `docker ps -a --filter name='^snip-api$'` — 컨테이너가 꺼졌거나 재시작을 반복하는지
+2. `docker logs --tail 100 snip-api` — 시작 실패(설정·환경변수 누락, 마이그레이션 오류) 여부
+3. 서버에서 `curl -s localhost:5001/healthz` — API 자체는 살아 있는데 수집만 실패하는지
+4. `docker network inspect snip_default --format '{{range .Containers}}{{.Name}} {{end}}'` — `snip-prometheus` 가 붙어 있는지
+
+**조치**
+- 컨테이너가 꺼져 있음: `cd ~/snip-backend && docker compose up -d --no-deps fastapi-app`
+- 배포 직후 시작 실패: 직전 이미지 태그로 되돌린다 (`.env` 의 `APP_IMAGE` 수정 후 위 명령)
+- API 는 정상, 수집만 실패: `cd ~/snip-monitoring && docker compose up -d prometheus` (운영 compose 를 다시 만들면 네트워크가 새로 생겨 연결이 끊길 수 있다)
+
+이 알림이 울리는 동안 5xx·지연·클릭 저장 실패 알림은 보내지 않는다(inhibit).
+
+## SnipHigh5xxRate
+
+**의미:** 최근 2분간 5xx 응답이 전체의 5% 를 넘었다 (분당 3건 이상일 때만 판단).
+
+**확인**
+1. 대시보드 "상태 코드별 요청 수", "경로별 요청 수" — 특정 경로만인지 전체인지
+2. `curl -s localhost:5001/healthz` — `"db": "degraded"` 면 DB 문제
+3. 에러 로그의 `exc_type` 분포: `{container="snip-api", level="error"} | json` → `exc_type` 로 묶어 보기
+   - `OperationalError` → DB 연결 문제 (아래 DB 항목)
+   - 그 밖의 예외가 배포 직후부터 → 코드 문제
+4. 메트릭 `snip_db_pool_connections_in_use` 가 `snip_db_pool_connections_max` 에 붙어 있는지 — 연결 고갈
+
+**조치**
+- DB 컨테이너 문제: `docker ps -a --filter name='^snip-db$'`, `docker logs --tail 100 snip-db` 확인 후 `cd ~/snip-backend && docker compose up -d db`
+- 배포가 원인: 직전 이미지 태그로 되돌린다
+- 연결 고갈 + 트래픽 급증: 지연 알림 항목 참고
+
+## SnipRedirectLatencyHigh
+
+**의미:** `GET /{code}` 의 p95 응답 시간이 5분 이상 300ms 를 넘었다. 리다이렉트는 사용자가 직접 기다리는 요청이다.
+
+**확인**
+1. 대시보드 "요청 수" — 트래픽이 평소보다 늘었는지
+2. `snip_db_pool_connections_in_use` 가 최대치에 붙어 있는지 — 붙어 있으면 요청이 입구(동시 처리 제한)에서 기다리는 중
+3. 같은 시간대에 분석 API 요청이 몰렸는지 — 무거운 집계 질의가 연결을 오래 쥐고 있을 수 있다
+4. 서버 자원: `docker stats --no-stream snip-api snip-db`
+
+**조치**
+- 트래픽 급증이 원인이고 에러가 없으면 지켜본다. 부하테스트(`loadtest/`)를 운영에 돌리고 있지 않은지 확인한다 (부하테스트 대상은 개발 5003)
+- 배포 직후부터라면 직전 이미지 태그로 되돌린다
+
+## SnipAnalyticsLatencyHigh
+
+**의미:** `GET /api/links/{linkId}/analytics` 의 p95 가 5분 이상 1초를 넘었다.
+
+**확인**
+1. 대시보드 "분석 집계 소요 시간" — 집계 질의 자체가 느린지(`snip_analytics_duration_seconds`), 대기 때문인지
+2. 클릭 수가 많은 링크에 요청이 몰렸는지: `{container="snip-api"} | json | route="/api/links/{linkId}/analytics" | duration_ms > 1000` 의 `path`
+3. DB 부하: `docker stats --no-stream snip-db`
+
+**조치**
+- 특정 링크의 클릭이 매우 많아 집계가 느린 것이면 장애가 아니라 성능 과제다. 이슈로 남긴다
+- 리다이렉트 지연까지 함께 올라가면 리다이렉트 항목을 먼저 처리한다 (사용자 영향이 더 크다)
+
+## SnipClickRecordFailures
+
+**의미:** 리다이렉트는 성공했지만 클릭 이벤트가 DB 에 저장되지 않고 있다. 응답 코드에는 드러나지 않고 **통계가 조용히 누락**된다.
+
+**확인**
+1. `{container="snip-api", level="error"} |= "Failed to record click"` — 예외 종류(`exc_type`)와 메시지
+2. DB 상태와 연결 사용량 (5xx 항목의 DB 확인과 같음)
+3. 배포 직후부터라면 `clicks` 테이블 관련 마이그레이션이 적용됐는지: `docker compose -f ~/snip-backend/docker-compose.yml run --rm -T fastapi-app alembic current`
+
+**조치**
+- DB 문제면 DB 를 복구한다. 실패한 동안의 클릭은 되살릴 수 없으므로 장애 시간대를 기록해 둔다 (통계 해석 시 참고)
+- 코드·스키마 문제면 직전 이미지 태그로 되돌린다
