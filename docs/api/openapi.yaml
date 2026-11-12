@@ -15,6 +15,8 @@ info:
     - 실패 응답은 `{ "error": { code, message, field? } }`
     - 필드명은 camelCase (DB 컬럼은 snake_case 유지)
     - 모든 시각은 UTC / ISO 8601
+    - 모든 응답에 `X-Request-Id` 헤더가 붙는다. 서버 로그를 찾을 때 쓴다.
+      요청에 `X-Request-Id`(영문·숫자·`._-`, 64자 이하)를 보내면 그 값을 그대로 쓴다.
     - 집계 기준 주(week)는 **월요일 00:00 KST** 시작
 
     ## 식별자

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from user_agents import parse as parse_user_agent
 
 from app.core.config import get_settings
+from app.core.metrics import CLICK_RECORD_FAILURES
 from app.models import Click
 
 logger = logging.getLogger(__name__)
@@ -108,4 +109,5 @@ def record_click(
             db.add(click)
             db.commit()
     except Exception:
+        CLICK_RECORD_FAILURES.inc()
         logger.exception("Failed to record click for url_id=%s", url_id)

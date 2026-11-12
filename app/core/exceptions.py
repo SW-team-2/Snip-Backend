@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.core.metrics import UNHANDLED_EXCEPTIONS
+
 logger = logging.getLogger(__name__)
 
 # 요청 위치를 나타내는 loc 접두사. field 에는 실제 필드명만 남긴다.
@@ -76,7 +78,8 @@ class _UnhandledErrorMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
         try:
             return await call_next(request)
-        except Exception:
+        except Exception as exc:
+            UNHANDLED_EXCEPTIONS.labels(type(exc).__name__).inc()
             logger.exception("Unhandled error on %s %s", request.method, request.url.path)
             return error_response(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")
 
