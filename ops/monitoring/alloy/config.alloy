@@ -1,0 +1,61 @@
+// 운영 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다.
+// 팀 서버는 공용이므로 다른 컨테이너 로그는 수집하지 않는다.
+
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+}
+
+discovery.relabel "snip" {
+  targets = discovery.docker.containers.targets
+
+  // Docker 컨테이너 이름은 앞에 '/' 가 붙는다. 정확히 일치하는 것만 남긴다.
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(snip-api|snip-db)"
+    action        = "keep"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex         = "/(.*)"
+    target_label  = "container"
+  }
+
+  rule {
+    target_label = "env"
+    replacement  = "prod"
+  }
+}
+
+loki.source.docker "snip" {
+  host             = "unix:///var/run/docker.sock"
+  targets          = discovery.relabel.snip.output
+  forward_to       = [loki.process.snip.receiver]
+  refresh_interval = "10s"
+}
+
+// snip-api 로그는 한 줄에 JSON 하나다 (app/core/logging.py).
+// level 만 라벨로 올린다. route·status·request_id 처럼 값이 많은 필드는 라벨로 만들면
+// Loki 스트림이 폭증하므로 쿼리에서 `| json` 으로 거른다.
+// JSON 이 아닌 줄(uvicorn 이 앱 import 전에 찍는 몇 줄, snip-db 로그)은 그대로 통과한다.
+loki.process "snip" {
+  forward_to = [loki.write.default.receiver]
+
+  stage.match {
+    selector = "{container=\"snip-api\"}"
+
+    stage.json {
+      expressions = { level = "" }
+    }
+
+    stage.labels {
+      values = { level = "" }
+    }
+  }
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://snip-loki:3100/loki/api/v1/push"
+  }
+}

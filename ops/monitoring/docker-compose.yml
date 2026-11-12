@@ -1,0 +1,110 @@
+# 운영(prod) 모니터링 스택. 팀 서버의 ~/snip-monitoring 에 이 폴더를 그대로 두고 실행한다.
+#
+#   docker compose up -d                  # 기동
+#   docker compose restart prometheus     # 설정 변경 반영 (또는 curl -X POST .../-/reload)
+#
+# 수집 대상은 운영 컨테이너 snip-api, snip-db 뿐이다. 팀 서버는 다른 팀 컨테이너가 함께 도는
+# 공용 서버이므로 대상을 넓힐 때는 이름으로 명시한다.
+# Grafana(3000) 외에는 호스트 포트를 열지 않는다. 컨테이너끼리는 snip-monitoring 네트워크로 통신한다.
+
+name: snip-monitoring
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: snip-prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-lifecycle          # POST /-/reload 로 재시작 없이 설정 반영
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    networks:
+      - monitoring
+      - snip-prod                       # snip-api:8000/metrics 를 API 포트 노출 없이 수집
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    container_name: snip-alertmanager
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=        # 단일 인스턴스이므로 HA 클러스터(gossip) 기능을 끈다
+    volumes:
+      - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      # Discord webhook URL 은 커밋하지 않는다. 서버에서 secrets/discord_webhook_url 파일로 만든다.
+      - ./secrets/discord_webhook_url:/etc/alertmanager/secrets/discord_webhook_url:ro
+      - alertmanager-data:/alertmanager
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.5.3
+    container_name: snip-loki
+    command: -config.file=/etc/loki/loki.yml
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    container_name: snip-alloy
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      # 컨테이너 로그를 읽기 위해 필요하다. :ro 는 소켓 파일 쓰기만 막을 뿐 Docker API 권한은 그대로이므로
+      # 수집 대상은 config.alloy 에서 이름으로 제한한다.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    networks:
+      - monitoring
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  grafana:
+    # 기존 서버 인스턴스와 같은 버전. latest 로 두면 재생성 시 메이저 버전이 바뀌어
+    # 데이터 볼륨(grafana_grafana-data)의 DB 스키마가 올라갈 수 있다. 올릴 때는 일부러 바꾼다.
+    image: grafana/grafana-oss:13.0.2
+    container_name: snip-grafana
+    ports:
+      - "3000:3000"
+    env_file:
+      - path: .env                      # GF_SECURITY_ADMIN_PASSWORD 등. 없으면 건너뛴다.
+        required: false
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+networks:
+  monitoring:
+    name: snip-monitoring
+    external: true
+  snip-prod:
+    name: snip_default                  # 운영 compose 프로젝트(snip)의 기본 네트워크
+    external: true
+
+volumes:
+  # 기존 Grafana(compose 프로젝트 grafana)의 데이터 볼륨을 그대로 이어 쓴다. 사용자·설정이 유지된다.
+  grafana-data:
+    name: grafana_grafana-data
+    external: true
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  alloy-data:

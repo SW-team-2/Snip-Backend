@@ -1,0 +1,71 @@
+# 운영 API 알림 규칙. 지연 기준은 loadtest/README.md 의 합격 기준과 같다.
+# path 라벨은 실제 경로가 아니라 라우트 템플릿이다 (app/core/metrics.py).
+# 알림마다 확인·조치 순서는 RUNBOOK.md 에 있다 (runbook_url).
+
+groups:
+  - name: snip-api
+    rules:
+      - alert: SnipApiDown
+        expr: up{job="snip-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "운영 API 메트릭 수집 실패"
+          description: "snip-api:8000/metrics 에 1분 이상 접근할 수 없습니다. 컨테이너 중지·재시작 또는 네트워크 문제일 수 있습니다."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipapidown
+
+      - alert: SnipHigh5xxRate
+        # 요청이 적을 때 한두 건의 실패로 울리지 않도록 초당 0.05건(분당 3건) 이상일 때만 판단한다.
+        expr: |
+          (
+            sum(rate(snip_http_requests_total{job="snip-api", status=~"5.."}[2m]))
+            /
+            sum(rate(snip_http_requests_total{job="snip-api"}[2m]))
+          ) > 0.05
+          and on()
+          sum(rate(snip_http_requests_total{job="snip-api"}[2m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "5xx 비율 {{ $value | humanizePercentage }}"
+          description: "최근 2분간 5xx 응답 비율이 5% 를 넘었습니다."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#sniphigh5xxrate
+
+      - alert: SnipRedirectLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-api", path="/{code}"}[5m]))
+          ) > 0.3
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "리다이렉트 p95 {{ $value | humanizeDuration }}"
+          description: "GET /{code} 의 p95 응답 시간이 5분 이상 300ms 를 넘었습니다."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipredirectlatencyhigh
+
+      - alert: SnipAnalyticsLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-api", path="/api/links/{linkId}/analytics"}[5m]))
+          ) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "분석 API p95 {{ $value | humanizeDuration }}"
+          description: "GET /api/links/{linkId}/analytics 의 p95 응답 시간이 5분 이상 1초를 넘었습니다."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipanalyticslatencyhigh
+
+      - alert: SnipClickRecordFailures
+        # 클릭 저장은 응답 뒤 백그라운드에서 실행되어 실패해도 응답 코드(5xx)에 드러나지 않는다.
+        expr: increase(snip_click_record_failures_total{job="snip-api"}[5m]) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "클릭 저장 실패 {{ $value | humanize }}건 (5분)"
+          description: "리다이렉트는 성공했지만 클릭 이벤트가 DB 에 저장되지 않고 있습니다. 통계가 누락됩니다."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipclickrecordfailures
