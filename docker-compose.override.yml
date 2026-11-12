@@ -16,6 +16,9 @@ services:
     volumes:
       - ./app:/app/app
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    # 로컬에서는 JSON 대신 사람이 읽기 쉬운 한 줄 로그
+    environment:
+      LOG_FORMAT: text
 
   db:
     # 운영에서는 외부 포트를 열지 않는다. 로컬에서만 DBeaver·psql 로 붙거나

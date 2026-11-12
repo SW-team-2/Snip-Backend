@@ -1,9 +1,14 @@
+from datetime import datetime
+
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
 from app import __version__
-from app.core.db import get_db
+from app.core.db import MAX_CONCURRENT_REQUESTS, get_db
+from app.core.metrics import image_tag_of, set_build_info
 from app.main import app
+from app.services.clicks import record_click
 
 
 class FakeSession:
@@ -77,3 +82,82 @@ def test_metrics_records_latency():
 def test_metrics_is_documented_in_openapi():
     # 스펙 원본(openapi.yaml)에 있는 경로이므로 Swagger 에도 보여야 한다.
     assert "/metrics" in app.openapi()["paths"]
+
+
+# ── 장애 신호 메트릭 ────────────────────────────────────────────
+
+
+def _sample(body: str, prefix: str) -> float:
+    """exposition 본문에서 prefix 로 시작하는 줄의 값. 없으면 0."""
+    for line in body.splitlines():
+        if line.startswith(prefix):
+            return float(line.rsplit(" ", 1)[1])
+    return 0.0
+
+
+@pytest.mark.parametrize(
+    ("image", "tag"),
+    [
+        ("hjkim18/snip-backend:prod-31", "prod-31"),
+        ("registry.local:5000/snip-backend:dev-7", "dev-7"),
+        ("registry.local:5000/snip-backend", "unknown"),
+        ("", "unknown"),
+    ],
+)
+def test_image_tag_of(image, tag):
+    assert image_tag_of(image) == tag
+
+
+def test_build_info_exposes_version_and_image_tag():
+    set_build_info(__version__, "hjkim18/snip-backend:prod-31")
+    try:
+        body = _client_with(FakeSession()).get("/metrics").text
+    finally:
+        set_build_info(__version__, "")
+
+    assert f'snip_build_info{{image_tag="prod-31",version="{__version__}"}} 1.0' in body
+    # 이전 값이 남아 시계열이 두 개가 되면 안 된다
+    assert body.count("snip_build_info{") == 1
+
+
+def test_unhandled_exception_is_counted_by_type():
+    class BrokenSession:
+        def __getattr__(self, name):
+            raise RuntimeError("db exploded")
+
+    app.dependency_overrides[get_db] = lambda: BrokenSession()
+    client = TestClient(app)
+    prefix = 'snip_unhandled_exceptions_total{exc_type="RuntimeError"}'
+    before = _sample(client.get("/metrics").text, prefix)
+
+    res = client.get("/api/links", headers={"X-User-Id": "1"})
+
+    assert res.status_code == 500
+    assert _sample(client.get("/metrics").text, prefix) == before + 1
+
+
+def test_click_record_failure_is_counted(monkeypatch):
+    def broken_factory():
+        raise RuntimeError("pool exhausted")
+
+    client = _client_with(FakeSession())
+    prefix = "snip_click_record_failures_total"
+    before = _sample(client.get("/metrics").text, prefix)
+
+    record_click(
+        broken_factory,
+        url_id=1,
+        clicked_at=datetime(2026, 11, 12),
+        ip="1.2.3.4",
+        user_agent="",
+        referer=None,
+    )
+
+    assert _sample(client.get("/metrics").text, prefix) == before + 1
+
+
+def test_db_pool_metrics_are_exposed():
+    body = _client_with(FakeSession()).get("/metrics").text
+
+    assert _sample(body, "snip_db_pool_connections_max") == MAX_CONCURRENT_REQUESTS
+    assert "snip_db_pool_connections_in_use " in body
