@@ -56,11 +56,13 @@ info:
 
     ## 변경 이력
 
+    - 0.4.2 — `customCode`·단축 코드 길이를 DB 기준 4~10자로 수정(기존 16자는 저장 시 500),
+      증감률을 지난주 같은 기간 대비로 변경
     - 0.4.1 — 분석 유입 경로: categories 에 Others 포함(합계 100), 호스트를 서비스 이름으로 통합,
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.1
+  version: 0.4.2
 
 servers:
   - url: http://localhost:8000
@@ -227,7 +229,8 @@ paths:
         대시보드 한 화면에 필요한 데이터를 한 번에 반환한다. **차트별로 따로 호출하지 않는다.**
 
         집계 기준:
-        - `totalClicks` / `uniqueVisitors` — **이번 주**(월 00:00 KST 시작) 집계, `changeRate` 는 지난 주 대비
+        - `totalClicks` / `uniqueVisitors` — **이번 주**(월 00:00 KST ~ 지금) 집계.
+          `changeRate` 는 **지난주 같은 기간**(지난주 월 00:00 ~ 정확히 7일 전 지금) 대비
         - `trend` — 최근 7일 일별 값 (값이 0인 날도 생략하지 않음)
         - `activeVisitors` — 최근 5분 distinct `visitorHash`
         - `referrers` / `visitTimes` — 최근 7일 고정 (6일 전 00:00 ~ 지금, `trend` 와 같은 7일)
@@ -352,7 +355,7 @@ components:
       description: 단축 코드
       schema:
         type: string
-        pattern: '^[A-Za-z0-9_-]{4,16}$'
+        pattern: '^[A-Za-z0-9_-]{4,10}$'
       example: "aB3xY9"
     Page:
       name: page
@@ -470,7 +473,7 @@ components:
           example: "https://www.sogang.ac.kr/very/long/path?utm_source=instagram"
         customCode:
           type: string
-          pattern: '^[A-Za-z0-9_-]{4,16}$'
+          pattern: '^[A-Za-z0-9_-]{4,10}$'
           description: 직접 지정할 코드. 생략 시 서버가 6자리로 자동 발급.
         expiresAt:
           type: string
@@ -590,7 +593,9 @@ components:
         changeRate:
           type: number
           format: float
-          description: 지난 주 대비 증감률(%), 소수 둘째 자리
+          description: |
+            지난주 같은 기간(지난주 월 00:00 KST ~ 정확히 7일 전 지금) 대비 증감률(%), 소수 둘째 자리.
+            지난주 값이 0이면 이번 주 값이 있을 때 100, 없을 때 0
           example: 18.34
         trend:
           type: array

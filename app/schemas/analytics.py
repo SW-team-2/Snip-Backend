@@ -12,10 +12,12 @@ Granularity = Literal["hour", "day"]
 
 
 class MetricCard(CamelModel):
-    """숫자 카드 하나. 이번 주 값 + 지난 주 대비 증감률 + 최근 7일 스파크라인."""
+    """숫자 카드 하나. 이번 주 값 + 지난주 같은 기간 대비 증감률 + 최근 7일 스파크라인."""
 
     value: int
-    change_rate: float = Field(description="지난 주 대비 증감률(%). 지난 주가 0이면 100 또는 0")
+    change_rate: float = Field(
+        description="지난주 같은 기간 대비 증감률(%). 지난주가 0이면 100 또는 0"
+    )
     trend: list[int] = Field(description="최근 7일 일별 값. 0인 날도 생략하지 않는다", min_length=7)
 
 
