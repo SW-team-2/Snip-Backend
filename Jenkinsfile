@@ -63,10 +63,35 @@ pipeline {
                 // (Jenkins 가 컨테이너일 때 경로가 어긋나는 -v 마운트 대신 docker cp 사용)
                 // 커버리지 결과(coverage.xml)는 SonarQube 가 읽을 수 있게 작업 폴더로 꺼내 온다.
                 // (/app 은 root 소유라 쓰기가 안 되므로 결과 파일은 /tmp 에 만든다)
+                // 테스트 DB 는 빌드마다 새로 띄우는 Postgres (운영과 같은 버전, 데이터는 메모리에만).
+                // 빌드 전용 네트워크로 연결하고, 성공·실패와 관계없이 모두 지운다.
                 sh '''
-                    cid=$(docker create -e COVERAGE_FILE=/tmp/.coverage "$IMAGE_NAME:$IMAGE_TAG" \
+                    name=$(printf 'snip-test-%s' "$BUILD_TAG" | tr -c 'A-Za-z0-9_.-' '-')
+                    net="$name-net"; db="$name-db"; cid=""
+                    cleanup() {
+                        docker rm -f $cid "$db" >/dev/null 2>&1 || true
+                        docker network rm "$net" >/dev/null 2>&1 || true
+                    }
+                    trap cleanup EXIT
+
+                    docker network create "$net" >/dev/null
+                    docker run -d --name "$db" --network "$net" --tmpfs /var/lib/postgresql/data \
+                        -e POSTGRES_USER=snip -e POSTGRES_PASSWORD=snip -e POSTGRES_DB=snip_test \
+                        postgres:16 >/dev/null
+                    # TCP 로 확인해야 이미지 초기화 중(소켓만 열린 상태)을 준비 완료로 착각하지 않는다
+                    ready=""
+                    for i in $(seq 1 30); do
+                        if docker exec "$db" pg_isready -q -h 127.0.0.1 -U snip -d snip_test; then
+                            ready=1; break
+                        fi
+                        sleep 1
+                    done
+                    [ -n "$ready" ] || { docker logs --tail 30 "$db"; echo "테스트 DB 가 준비되지 않았습니다"; exit 1; }
+
+                    cid=$(docker create --network "$net" \
+                          -e TEST_DATABASE_URL="postgresql://snip:snip@$db:5432/snip_test" \
+                          -e COVERAGE_FILE=/tmp/.coverage "$IMAGE_NAME:$IMAGE_TAG" \
                           python -m pytest -q -p no:cacheprovider --cov=app --cov-report=xml:/tmp/coverage.xml)
-                    trap 'docker rm -f "$cid" >/dev/null' EXIT
                     docker cp tests "$cid":/app/tests
                     docker cp docs "$cid":/app/docs
                     rc=0
