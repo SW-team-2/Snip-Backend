@@ -123,8 +123,10 @@ docker compose up -d alertmanager           # 새 토큰 파일 마운트 때문
 docker exec snip-prometheus wget -qO- --post-data='' localhost:9090/-/reload
 
 # 6) 끝까지 확인: 테스트 알림 → Discord 에 🚨 보고(분석 1건, Claude 비용 발생) → 약 5분 뒤 ✅ 해결됨
+#    --start 를 빼면 Alertmanager 가 시작 시각을 --end 와 같게 기록한다. 공백이 있는 값은 큰따옴표째 넘긴다.
 docker exec snip-alertmanager amtool alert add SnipTestAlert severity=warning \
-  --annotation=summary="AI 에이전트 연결 테스트" --end="$(date -u -d '+5 min' +%Y-%m-%dT%H:%M:%SZ)" \
+  --annotation='summary="AI 에이전트 연결 테스트"' \
+  --start="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --end="$(date -u -d '+5 min' +%Y-%m-%dT%H:%M:%SZ)" \
   --alertmanager.url=http://localhost:9093
 docker logs -f snip-ops-agent                # alerts received → analysis done → discord report sent
 ```
