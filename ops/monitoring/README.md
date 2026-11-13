@@ -111,7 +111,7 @@ chmod 644 secrets/ops_agent_token
 cp agent/agent.env.example agent.env && chmod 600 agent.env && vi agent.env
 
 # 4) 레포의 ops/monitoring 을 다시 복사한 뒤 (agent/ 포함, agent.env 는 --exclude) 설정 검증
-docker run --rm -v "$PWD/alertmanager:/etc/alertmanager:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" \
+docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" \
   --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
 docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 \
   check config /etc/prometheus/prometheus.yml
@@ -161,7 +161,7 @@ Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)
 docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
 docker run --rm -v "$PWD/loki/loki.yml:/etc/loki/loki.yml:ro" grafana/loki:3.5.3 -config.file=/etc/loki/loki.yml -verify-config
 docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/alloy/config.alloy
-docker run --rm -v "$PWD/alertmanager:/etc/alertmanager:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
+docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
 ```
 
 ## 로그 검색 (Grafana Explore → Loki)
