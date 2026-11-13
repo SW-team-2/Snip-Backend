@@ -172,3 +172,40 @@ def test_request_id_reaches_logs_inside_the_request(client, caplog, monkeypatch)
     res = client.get("/api/links", headers={"X-User-Id": "not-a-number"})
 
     assert seen["request_id"] == res.headers[REQUEST_ID_HEADER]
+
+
+# ── 처리되지 않은 예외 로그 ─────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("url", "headers", "route"),
+    [
+        ("/api/links", {"X-User-Id": "1"}, "/api/links"),
+        # 단축 코드는 라우트 템플릿으로 묶여야 코드마다 갈라지지 않는다
+        ("/abc123", {}, "/{code}"),
+    ],
+)
+def test_unhandled_error_log_has_route_method_path_status(caplog, url, headers, route):
+    from fastapi.testclient import TestClient
+
+    from app.core.db import get_db
+    from app.main import app
+
+    class BrokenSession:
+        def __getattr__(self, name):
+            raise RuntimeError("db exploded")
+
+    app.dependency_overrides[get_db] = lambda: BrokenSession()
+    caplog.set_level(logging.ERROR, logger="app.core.exceptions")
+    try:
+        res = TestClient(app).get(url, headers=headers, follow_redirects=False)
+    finally:
+        app.dependency_overrides.clear()
+
+    assert res.status_code == 500
+    [log] = [r for r in caplog.records if r.name == "app.core.exceptions"]
+    assert (log.method, log.path, log.route, log.status) == ("GET", url, route, 500)
+    entry = json.loads(JsonFormatter().format(log))
+    assert entry["route"] == route
+    assert entry["exc_type"] == "RuntimeError"
+    assert entry["request_id"] == res.headers[REQUEST_ID_HEADER]

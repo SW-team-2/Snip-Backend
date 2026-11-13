@@ -262,7 +262,7 @@ stdout 으로 **한 줄에 JSON 하나**를 남깁니다. 모든 요청에 `requ
 ```
 
 - 접근 로그(`snip.access`)는 요청마다 한 줄. `route` 는 메트릭과 같은 라우트 템플릿입니다. `/metrics` 수집 요청은 남기지 않습니다.
-- 처리되지 않은 예외는 `exc_type` · `exc_message` · `stacktrace` 필드를 가집니다.
+- 처리되지 않은 예외는 `exc_type` · `exc_message` · `stacktrace` 와 함께 `method` · `path` · `route` · `status`(500) 를 가집니다. 에러 로그만으로 어느 API 에서 났는지 알 수 있습니다.
 - 클라이언트 IP 는 로그에도 남기지 않습니다.
 
 Loki 에서 찾기: `{container="snip-api"} | json | status >= 500`, `{container="snip-api"} |= "<request_id>"`
