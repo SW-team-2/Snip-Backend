@@ -91,6 +91,48 @@ services:
       - monitoring
     restart: unless-stopped
 
+  # ── AI 장애 분석용 MCP 서버 (#28) ─────────────────────────────────────────
+  # 읽기 전용 도구 4종(컨테이너 상태 · 로그 · 배포 이력 · 지표). mcp/README.md 참고.
+
+  docker-proxy:
+    # MCP 서버에 docker.sock 을 직접 주지 않는다. 컨테이너 조회(GET /containers/*)만 허용하고
+    # 쓰기(POST 등)와 그 밖의 API 는 막는다. ops-internal 네트워크에서 MCP 서버만 접근한다.
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: snip-docker-proxy
+    environment:
+      CONTAINERS: 1
+      POST: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - ops-internal
+    restart: unless-stopped
+
+  ops-mcp:
+    build: ./mcp
+    image: snip-ops-mcp:local
+    container_name: snip-ops-mcp
+    environment:
+      MCP_TOKEN_FILE: /run/secrets/ops_mcp_token
+      HISTORY_FILE: /data/deploy-history.jsonl
+    volumes:
+      # 토큰은 커밋하지 않는다. 서버에서 secrets/ops_mcp_token 으로 만든다 (32자 이상).
+      - ./secrets/ops_mcp_token:/run/secrets/ops_mcp_token:ro
+      # 배포 이력 파일 하나만 읽기 전용으로. 폴더째 마운트하면 같은 폴더의 .env(DB 비밀번호)까지 보인다.
+      # create_host_path: false — 파일이 없으면 Docker 가 같은 이름의 폴더를 만들어 버리므로 막는다.
+      - type: bind
+        source: ../snip-backend/deploy-history.jsonl
+        target: /data/deploy-history.jsonl
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - monitoring                      # Loki · Prometheus 조회, AI 에이전트(#29)가 접속
+      - ops-internal                    # docker-proxy 접근
+    depends_on:
+      - docker-proxy
+    restart: unless-stopped
+
 networks:
   monitoring:
     name: snip-monitoring
@@ -98,6 +140,8 @@ networks:
   snip-prod:
     name: snip_default                  # 운영 compose 프로젝트(snip)의 기본 네트워크
     external: true
+  ops-internal:
+    internal: true                      # 외부(인터넷)로 나가지 못하는 내부 전용 네트워크
 
 volumes:
   # 기존 Grafana(compose 프로젝트 grafana)의 데이터 볼륨을 그대로 이어 쓴다. 사용자·설정이 유지된다.
