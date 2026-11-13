@@ -54,6 +54,7 @@ _MINUTES_HELP = "최근 몇 분(1~60)"
 _LEVEL_HELP = "error: 에러만, warning: 경고 이상, all: 전부"
 _CONTAINER_HELP = "snip-api(앱) 또는 snip-db(PostgreSQL)"
 _CONTAINS_HELP = "이 문자열이 들어간 줄만 (예: request_id, 예외 이름)"
+_NO_HISTORY = "배포 이력 파일이 없습니다 (이력 기록 기능 도입 이전이거나 경로 설정 오류)."
 
 
 def _iso(ns: int) -> str:
@@ -194,5 +195,29 @@ def build_server(
             "summary": summary,
             "entries": entries,
         }
+
+    @server.tool(annotations=READ_ONLY)
+    async def get_deployment_history(
+        limit: Annotated[int, Field(ge=1, le=20, description="최근 몇 건(1~20)")] = 10,
+    ) -> dict[str, Any]:
+        """운영 배포·롤백 이력(최신순)과 지금 실행 중인 이미지.
+
+        deploy 항목: 시각, image_tag, commit, build_number,
+        alembic_head(그 배포 때 DB 마이그레이션 리비전).
+        rollback 항목: 시각, image_tag, from_image_tag, result, by, reason.
+        장애 시작 직전에 배포가 있었는지, 롤백할 수 있는 직전 태그가 무엇인지 볼 때 쓴다.
+        alembic_head 가 지금과 다른 태그로는 롤백할 수 없다 (스키마는 되돌리지 않는다).
+        """
+        try:
+            api = await docker.inspect("snip-api")
+        except BackendError as exc:
+            raise ToolError(str(exc)) from exc
+        image = (api or {}).get("Config", {}).get("Image")
+        current = {"image": image, "image_tag": _image_tag(image)} if image else None
+        entries = history.tail(limit)
+        result: dict[str, Any] = {"current": current, "entries": entries or []}
+        if entries is None:
+            result["note"] = _NO_HISTORY
+        return result
 
     return server

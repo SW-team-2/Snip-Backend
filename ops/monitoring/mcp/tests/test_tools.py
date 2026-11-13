@@ -1,5 +1,6 @@
 import asyncio
 import json
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -249,3 +250,46 @@ def test_search_error_logs_keeps_one_stacktrace_per_exception_type(server, upstr
     data = payload(call(server, "search_error_logs"))
 
     assert ["stacktrace_tail" in e for e in data["entries"]] == [True, False, True]
+
+
+# ── get_deployment_history ────────────────────────────────────
+
+
+def test_deployment_history_newest_first_skips_broken_lines(server, upstream, history_file):
+    upstream.containers["snip-api"] = api_container()
+    history_file.write_text(
+        '{"type":"deploy","image_tag":"prod-4"}\n'
+        "not json\n"
+        '{"type":"deploy","image_tag":"prod-5"}\n'
+        '{"type":"deploy","image_tag":"prod-6"}\n',
+        encoding="utf-8",
+    )
+
+    data = payload(call(server, "get_deployment_history", {"limit": 2}))
+
+    assert data["current"] == {"image": "hjkim18/snip-backend:prod-6", "image_tag": "prod-6"}
+    assert [e["image_tag"] for e in data["entries"]] == ["prod-6", "prod-5"]
+    assert "note" not in data
+
+
+def test_deployment_history_without_file_explains(server, upstream, history_file):
+    upstream.containers["snip-api"] = api_container()
+
+    data = payload(call(server, "get_deployment_history"))
+
+    assert data["entries"] == []
+    assert "배포 이력 파일이 없습니다" in data["note"]
+
+
+def test_history_tail_reads_real_deployctl_format(tmp_path: Path):
+    # ops/scripts/deployctl.sh 가 쓰는 형식 그대로
+    path = tmp_path / "h.jsonl"
+    path.write_text(
+        '{"ts":"2026-11-13T01:00:00Z","type":"deploy","image":"hjkim18/snip-backend:prod-5",'
+        '"image_tag":"prod-5","commit":"c641f17","build_number":"5","alembic_head":"3d954ef3e0ca"}\n',
+        encoding="utf-8",
+    )
+
+    [entry] = DeployHistory(path).tail(10)
+
+    assert entry["alembic_head"] == "3d954ef3e0ca"
