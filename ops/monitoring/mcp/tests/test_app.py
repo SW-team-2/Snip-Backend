@@ -82,3 +82,17 @@ def test_load_token_strips_newline(tmp_path):
     path.write_text(TOKEN + "\n", encoding="utf-8")
 
     assert load_token(str(path)) == TOKEN
+
+
+def test_try_tools_lists_and_calls(base_url):
+    from snip_ops_mcp.try_tools import run
+
+    listing = asyncio.run(run(base_url, TOKEN, None, {}))
+    assert listing.splitlines()[0].startswith("get_pod_status: ")
+
+    # 업스트림이 모두 404 → 컨테이너가 없다고 나온다
+    out = asyncio.run(run(base_url, TOKEN, "get_pod_status", {}))
+    assert '"state": "missing"' in out
+
+    failed = asyncio.run(run(base_url, TOKEN, "search_error_logs", {"minutes": 999}))
+    assert failed.startswith("[실패]")

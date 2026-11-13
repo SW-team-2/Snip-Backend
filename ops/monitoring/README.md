@@ -9,6 +9,8 @@
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
 | `snip-alloy` | Docker 로그 중 `snip-api`, `snip-db` 만 Loki 로 전송 | 내부 `:12345` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
+| `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
+| `snip-docker-proxy` | MCP 서버의 Docker 조회 전용 프록시 (쓰기 API 차단) | 내부 전용 네트워크 `:2375` |
 
 ```
 snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ Discord
@@ -61,6 +63,26 @@ cd ~/snip-monitoring && docker compose up -d
 
 > `secrets/discord_webhook_url` 이 없으면 Docker 가 같은 이름의 **빈 폴더**를 만들고 Alertmanager 가 시작하지 못한다. 4) 를 먼저 한다.
 
+## MCP 서버 추가 (#28, 위 적용을 마친 서버에서 1회)
+
+```bash
+cd ~/snip-monitoring
+
+# 1) 배포 이력 파일이 있어야 한다 (ops/scripts/deployctl.sh 가 만든다).
+#    없으면 compose 가 시작을 거부한다 (빈 폴더가 생기는 것을 막기 위해 create_host_path: false).
+ls -l ~/snip-backend/deploy-history.jsonl
+
+# 2) MCP 토큰 만들기 (32자 이상). AI 에이전트(#29)도 같은 파일을 쓴다. 채팅·레포에 붙이지 않는다.
+python3 -c "import secrets; print(secrets.token_hex(32))" > secrets/ops_mcp_token
+chmod 644 secrets/ops_mcp_token          # 컨테이너의 mcp 사용자가 읽는다. secrets/ 폴더는 700
+
+# 3) 레포의 ops/monitoring 을 다시 복사한 뒤 (mcp/ 폴더 포함) 빌드·기동
+docker compose up -d --build docker-proxy ops-mcp
+
+# 4) 확인
+docker exec snip-ops-mcp python -m snip_ops_mcp.try_tools get_pod_status
+```
+
 ## 확인
 
 ```bash
@@ -81,6 +103,7 @@ Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)
 | Prometheus 설정·규칙 | `docker exec snip-prometheus wget -qO- --post-data='' localhost:9090/-/reload` |
 | Alertmanager | `docker compose restart alertmanager` |
 | Alloy · Loki | `docker compose restart alloy` / `loki` |
+| MCP 서버 코드 (`mcp/`) | `docker compose up -d --build ops-mcp` |
 | Grafana 대시보드 JSON | 30초 내 자동 반영 |
 
 변경 전 검증:

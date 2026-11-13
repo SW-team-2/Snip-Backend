@@ -300,6 +300,7 @@ Snip-Backend/
 ├── alembic/                 # DB 마이그레이션
 ├── ops/
 │   ├── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
+│   │   └── mcp/             # AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종)
 │   └── scripts/             # deployctl.sh: 배포 이력 기록 · 롤백
 ├── docs/
 │   └── api/openapi.yaml     # API 명세 원본
