@@ -6,7 +6,7 @@ import pytest
 from mcp import Client
 
 from snip_ops_mcp.backends import DeployHistory, Docker, Loki, Prometheus
-from snip_ops_mcp.server import build_server
+from snip_ops_mcp.server import build_logql, build_server, compact_log
 
 NS = 1_000_000_000
 
@@ -131,3 +131,121 @@ def test_pod_status_returns_tool_error_when_docker_is_down(server, upstream):
 
     assert result.is_error
     assert "Docker 에 연결하지 못했습니다" in result.content[0].text
+
+
+# ── search_error_logs ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("container", "level", "contains", "expected"),
+    [
+        ("snip-api", "error", None, '{container="snip-api", level=~"error|critical"}'),
+        ("snip-api", "warning", None, '{container="snip-api", level=~"warning|error|critical"}'),
+        ("snip-api", "all", "abc", '{container="snip-api"} |= "abc"'),
+        ("snip-api", "all", 'a"b\\c', '{container="snip-api"} |= "a\\"b\\\\c"'),
+        ("snip-db", "error", None, '{container="snip-db"} |~ "(?i)(error|fatal|panic)"'),
+        ("snip-db", "all", None, '{container="snip-db"}'),
+    ],
+)
+def test_build_logql(container, level, contains, expected):
+    assert build_logql(container, level, contains) == expected
+
+
+def test_compact_log_keeps_useful_fields_and_trims():
+    line = json.dumps(
+        {
+            "ts": "ignored",
+            "level": "error",
+            "logger": "app.core.exceptions",
+            "msg": "x" * 900,
+            "request_id": "r1",
+            "route": "/{code}",
+            "status": 500,
+            "exc_type": "OperationalError",
+            "stacktrace": "T" * 2000,
+            "color_message": "drop me",
+        }
+    )
+
+    entry = compact_log(1_763_000_000 * NS, line)
+
+    assert entry["ts"].startswith("2025-11-13T")
+    assert len(entry["msg"]) == 500
+    assert len(entry["stacktrace_tail"]) == 800
+    assert "color_message" not in entry and "stacktrace" not in entry
+    assert entry["exc_type"] == "OperationalError"
+
+
+def test_compact_log_handles_plain_lines():
+    entry = compact_log(0, "INFO:     Uvicorn running on http://0.0.0.0:8000")
+
+    assert entry["line"].startswith("INFO:")
+
+
+def test_search_error_logs_returns_newest_first_with_summary(server, upstream):
+    def log(**kw):
+        return json.dumps({"level": "error", "msg": "boom", **kw})
+
+    upstream.loki_result = [
+        {
+            "stream": {"container": "snip-api"},
+            "values": [
+                [str(100 * NS), log(exc_type="OperationalError", route="/{code}")],
+                [str(300 * NS), log(exc_type="OperationalError", route="/{code}")],
+            ],
+        },
+        {
+            "stream": {"container": "snip-api"},
+            "values": [[str(200 * NS), log(exc_type="KeyError", route="/api/links")]],
+        },
+    ]
+
+    data = payload(call(server, "search_error_logs", {"minutes": 10, "limit": 50}))
+
+    assert [e["exc_type"] for e in data["entries"]] == [
+        "OperationalError",
+        "KeyError",
+        "OperationalError",
+    ]
+    assert data["summary"]["by_exc_type"] == {"OperationalError": 2, "KeyError": 1}
+    assert data["summary"]["by_route"] == {"/{code}": 2, "/api/links": 1}
+    assert "by_status" not in data["summary"]  # 값이 없는 요약은 넣지 않는다
+    assert data["count"] == 3 and data["truncated"] is False
+    req = upstream.requests[-1]
+    assert req.url.params["query"] == '{container="snip-api", level=~"error|critical"}'
+    assert req.url.params["limit"] == "50"
+    span = int(req.url.params["end"]) - int(req.url.params["start"])
+    assert span == 10 * 60 * NS
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"minutes": 61},
+        {"limit": 201},
+        {"level": "debug"},
+        {"container": "FastApi-app"},
+        {"contains": "x" * 201},
+    ],
+)
+def test_search_error_logs_rejects_out_of_range_input(server, upstream, args):
+    result = call(server, "search_error_logs", args)
+
+    assert result.is_error
+    assert upstream.requests == []  # Loki 를 부르지 않는다
+
+
+def test_search_error_logs_keeps_one_stacktrace_per_exception_type(server, upstream):
+    def log(exc):
+        return json.dumps({"level": "error", "exc_type": exc, "stacktrace": "Traceback..."})
+
+    upstream.loki_result = [
+        {
+            "stream": {},
+            "values": [[str(3 * NS), log("A")], [str(2 * NS), log("A")], [str(1 * NS), log("B")]],
+        },
+    ]
+
+    data = payload(call(server, "search_error_logs"))
+
+    assert ["stacktrace_tail" in e for e in data["entries"]] == [True, False, True]
