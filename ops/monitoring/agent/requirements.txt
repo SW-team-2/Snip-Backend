@@ -1,0 +1,5 @@
+# FastAPI(webhook 수신) · Anthropic SDK(Claude 분석) · MCP Python SDK 2.x(#28 서버 접속, 서버와 같은 버전)
+fastapi==0.162.5
+uvicorn==0.54.0
+anthropic==2.8.0
+mcp==2.3.0
