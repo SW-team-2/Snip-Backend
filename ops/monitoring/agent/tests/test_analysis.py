@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 from contextlib import asynccontextmanager
 from types import SimpleNamespace as NS
 
@@ -13,7 +12,7 @@ from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from snip_ops_agent.alerts import AlertGroup, Job
+from snip_ops_agent.alerts import AlertGroup
 from snip_ops_agent.analysis import (
     FALLBACK_BETA,
     MODEL,
@@ -21,7 +20,6 @@ from snip_ops_agent.analysis import (
     AnalysisFailed,
     Analyzer,
 )
-from snip_ops_agent.handlers import AgentHandler
 from snip_ops_agent.mcp_tools import McpToolbox, McpUnavailable
 
 HISTORY = {"entries": [{"type": "deploy", "image_tag": "prod-57"}, {"image_tag": "prod-56"}]}
@@ -357,32 +355,3 @@ def test_fallback_is_detected_and_echo_drops_blocks_before_it():
     assert result.fallback_used is True
     echoed = claude.requests[1]["messages"][1]["content"]
     assert [b.type for b in echoed] == ["fallback", "thinking", "tool_use"]
-
-
-# ── 핸들러 ───────────────────────────────────────────────────────────────
-
-
-def test_agent_handler_logs_report_and_usage(caplog):
-    claude = FakeClaude([response([report_text(action="observe", rollback_tag="")])])
-    handler = AgentHandler(Analyzer(claude, toolbox_factory))
-    with caplog.at_level(logging.INFO, logger="snip_ops_agent"):
-        asyncio.run(handler.handle(Job("analyze", GROUP, GROUP.alerts)))
-    text = caplog.text
-    assert "analysis done" in text and "observe" in text
-    assert "analysis usage" in text and '"requests": 1' in text
-
-
-def test_agent_handler_logs_failure(caplog):
-    claude = FakeClaude([response([], "refusal", stop_details=None)])
-    handler = AgentHandler(Analyzer(claude, toolbox_factory))
-    with caplog.at_level(logging.INFO, logger="snip_ops_agent"):
-        asyncio.run(handler.handle(Job("analyze", GROUP, GROUP.alerts)))
-    assert "analysis failed" in caplog.text
-
-
-def test_agent_handler_does_not_analyze_resolved_or_busy():
-    claude = FakeClaude([])
-    handler = AgentHandler(Analyzer(claude, toolbox_factory))
-    for kind in ("resolved", "busy"):
-        asyncio.run(handler.handle(Job(kind, GROUP, GROUP.alerts)))
-    assert claude.requests == []

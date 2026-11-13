@@ -18,6 +18,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, st
 from snip_ops_agent.alerts import AlertGroup, AlertTriage, Job
 from snip_ops_agent.analysis import Analyzer
 from snip_ops_agent.config import ConfigError, Settings
+from snip_ops_agent.discord import DiscordClient
 from snip_ops_agent.handlers import AgentHandler, JobHandler, LoggingHandler
 from snip_ops_agent.mcp_tools import connect
 
@@ -98,8 +99,13 @@ def main() -> None:
         lambda: connect(settings.mcp_url, settings.mcp_token),
         timeout_seconds=settings.analysis_timeout_seconds,
     )
+    handler = AgentHandler(
+        analyzer,
+        DiscordClient(settings.discord_bot_token, settings.discord_channel_id),
+        grafana_url=settings.grafana_url,
+    )
     uvicorn.run(
-        create_app(settings, handler=AgentHandler(analyzer)),
+        create_app(settings, handler=handler),
         host="0.0.0.0",
         port=int(os.environ.get("PORT", "8000")),
         proxy_headers=False,
