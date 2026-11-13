@@ -4,7 +4,8 @@ Discord 제한(제목 256, 설명 4096, 필드 이름 256 · 값 1024, 필드 25
 넘으면 메시지 전체가 거부되므로 미리 잘라 둔다.
 """
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from snip_ops_agent.alerts import Alert, Job
@@ -28,6 +29,24 @@ ACTION_TEXT = {
 }
 CONFIDENCE_TEXT = {"high": "높음", "medium": "보통", "low": "낮음"}
 
+KST = timezone(timedelta(hours=9), "KST")
+_FRACTION = re.compile(r"\.(\d+)")
+
+
+def kst(value: str) -> str:
+    """Alertmanager 시각(UTC, RFC3339)을 '2026-11-13 21:00 KST' 로. 읽지 못하면 원문 그대로."""
+    if not value or value.startswith("0001-"):  # firing 알림의 endsAt 은 0001-01-01
+        return "?"
+    # Alertmanager 는 소수점 아래 9자리(나노초)까지 쓰지만 파이썬은 6자리까지만 읽는다.
+    text = _FRACTION.sub(lambda m: "." + m.group(1)[:6], value.replace("Z", "+00:00"))
+    try:
+        moment = datetime.fromisoformat(text)
+    except ValueError:
+        return value
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(KST).strftime("%Y-%m-%d %H:%M KST")
+
 
 def clip(text: str, limit: int) -> str:
     text = text.strip()
@@ -48,7 +67,7 @@ def _alert_lines(alerts: list[Alert]) -> str:
         summary = a.annotations.get("summary") or a.annotations.get("description") or a.name
         severity = a.labels.get("severity")
         prefix = f"[{severity}] " if severity else ""
-        lines.append(f"• {prefix}{summary} (시작 {a.starts_at or '?'})")
+        lines.append(f"• {prefix}{summary} (시작 {kst(a.starts_at)})")
     if len(alerts) > 5:
         lines.append(f"• 외 {len(alerts) - 5}건")
     return clip("\n".join(lines), FIELD_VALUE_MAX)
@@ -151,7 +170,7 @@ def resolved_embed(job: Job, grafana_url: str | None) -> dict[str, Any]:
     ended = sorted({a.ends_at for a in job.alerts if a.ends_at})
     embed = {
         "title": _title(job, "✅"),
-        "description": "**해결됨**" + (f" (종료 {ended[-1]})" if ended else ""),
+        "description": "**해결됨**" + (f" (종료 {kst(ended[-1])})" if ended else ""),
         "color": GREEN,
         "fields": [_field("알림", _alert_lines(job.alerts))],
     }

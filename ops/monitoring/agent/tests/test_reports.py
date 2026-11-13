@@ -1,5 +1,7 @@
 """Discord Embed 내용과 길이 제한."""
 
+import pytest
+
 from snip_ops_agent import reports
 from snip_ops_agent.alerts import AlertGroup, Job
 from snip_ops_agent.analysis import AnalysisResult, Report, Usage
@@ -68,6 +70,7 @@ def test_analysis_embed_contents():
     assert "사람이 결정" in f["권장 조치"]
     assert f["신뢰도"] == "높음"
     assert "5xx 비율 5% 초과" in f["알림"]
+    assert "(시작 2026-11-13 21:00 KST)" in f["알림"]  # 12:00 UTC
     assert embed["url"] == f["Grafana"] == "http://grafana:3000/d/snip"
     footer = embed["footer"]["text"]
     assert "claude-opus-5-5" in footer and "도구 2회(실패 1)" in footer
@@ -112,9 +115,25 @@ def test_failure_resolved_busy_embeds():
         "자동 분석 실패" in failure["description"] and "Claude API 오류" in failure["description"]
     )
     resolved = reports.resolved_embed(job("resolved", status="resolved"), None)
-    assert resolved["title"].startswith("✅") and "12:20" in resolved["description"]
+    assert resolved["title"].startswith("✅")
+    assert "(종료 2026-11-13 21:20 KST)" in resolved["description"]
     busy = reports.busy_embed(job("busy"), None)
     assert busy["title"].startswith("⏳") and "분석하지 않았습니다" in busy["description"]
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("2026-11-13T12:00:00Z", "2026-11-13 21:00 KST"),
+        ("2026-11-13T15:30:05.123456789Z", "2026-11-14 00:30 KST"),  # 나노초 · 날짜 넘김
+        ("2026-11-13T21:00:00+09:00", "2026-11-13 21:00 KST"),
+        ("0001-01-01T00:00:00Z", "?"),  # firing 알림의 endsAt
+        ("", "?"),
+        ("not-a-time", "not-a-time"),
+    ],
+)
+def test_kst(value, expected):
+    assert reports.kst(value) == expected
 
 
 def test_long_report_fits_discord_limits():
