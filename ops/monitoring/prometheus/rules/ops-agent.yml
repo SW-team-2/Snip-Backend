@@ -7,7 +7,9 @@ groups:
     rules:
       - alert: SnipOpsAgentUnreachable
         # Alertmanager 는 전송에 실패하면 다시 시도하면서 실패 횟수를 센다. 에이전트 webhook 만 webhook 연동을 쓴다.
-        expr: increase(alertmanager_notifications_failed_total{integration="webhook"}[10m]) > 0
+        # 실패 지표에는 실패 이유(reason) · instance 등의 라벨이 붙는다. sum 으로 합쳐 이유가 여러 가지여도
+        # 알림이 하나만 울리고, 알림 제목에 라벨이 줄줄이 붙지 않게 한다.
+        expr: sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[10m])) > 0
         labels:
           severity: critical
         annotations:
