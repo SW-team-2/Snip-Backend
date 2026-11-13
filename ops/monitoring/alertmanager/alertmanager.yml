@@ -1,13 +1,30 @@
-# 지금은 Discord 로 바로 보낸다. AI 분석 에이전트가 생기면 수신처를 에이전트 webhook 으로 바꾼다.
+# 알림은 AI 분석 에이전트(#29)로 보낸다. 에이전트가 Claude 로 원인을 분석해 Discord 봇으로 보고한다.
+# 에이전트에 알림을 전달하지 못하면(컨테이너 중지 등) Prometheus 규칙 SnipOpsAgentUnreachable 이
+# 울리고, 그 알림만 Discord webhook 으로 직접 보낸다 (안전망).
 
 route:
-  receiver: discord
+  receiver: ops-agent
   group_by: [alertname]
   group_wait: 30s        # 같은 알림이 묶일 시간을 준 뒤 첫 전송
   group_interval: 1m     # 묶음에 새 알림이 생겼을 때 다시 보내는 간격
   repeat_interval: 3h    # 해결되지 않은 알림을 다시 알리는 간격
+  routes:
+    # 안전망: 에이전트 전달 실패 알림은 에이전트를 거치지 않고 Discord 로 바로 보낸다.
+    - receiver: discord
+      matchers: [alertname="SnipOpsAgentUnreachable"]
 
 receivers:
+  - name: ops-agent
+    webhook_configs:
+      - url: http://snip-ops-agent:8000/alerts
+        send_resolved: true
+        timeout: 10s       # 에이전트는 받자마자 202 로 응답하고 분석은 백그라운드에서 한다
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /etc/alertmanager/secrets/ops_agent_token
+
+  # #26 의 Discord webhook(Snip-bot). 지금은 안전망 알림에만 쓴다.
   - name: discord
     discord_configs:
       - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url

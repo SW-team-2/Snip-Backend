@@ -37,6 +37,14 @@ services:
       - ./alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       # Discord webhook URL 은 커밋하지 않는다. 서버에서 secrets/discord_webhook_url 파일로 만든다.
       - ./secrets/discord_webhook_url:/etc/alertmanager/secrets/discord_webhook_url:ro
+      # AI 에이전트(#29) webhook 인증 토큰. 에이전트와 같은 파일을 읽는다.
+      # create_host_path: false — 파일이 없으면 Docker 가 같은 이름의 폴더를 만들어 버리므로 막는다.
+      - type: bind
+        source: ./secrets/ops_agent_token
+        target: /etc/alertmanager/secrets/ops_agent_token
+        read_only: true
+        bind:
+          create_host_path: false
       - alertmanager-data:/alertmanager
     networks:
       - monitoring
@@ -131,6 +139,44 @@ services:
       - ops-internal                    # docker-proxy 접근
     depends_on:
       - docker-proxy
+    restart: unless-stopped
+
+  # ── AI 장애 분석 에이전트 (#29) ──────────────────────────────────────────
+  # Alertmanager 알림을 받아 Claude 가 MCP 도구로 원인을 분석하고 Discord 봇으로 보고한다. agent/README.md 참고.
+
+  ops-agent:
+    build: ./agent
+    image: snip-ops-agent:local
+    container_name: snip-ops-agent
+    # Claude API 키 · Discord 봇 토큰 · 채널 ID · Grafana 주소. 커밋하지 않는다.
+    # .env 와 분리한다: .env 는 Grafana 컨테이너가 통째로 읽으므로 같은 파일에 두면 API 키가 Grafana 에도 들어간다.
+    # 파일이 없어도 다른 서비스는 뜨도록 required: false. 에이전트는 설정 오류를 로그에 남기고 시작하지 않는다.
+    env_file:
+      - path: agent.env
+        required: false
+    environment:
+      MCP_URL: http://snip-ops-mcp:8000/mcp
+      AGENT_TOKEN_FILE: /run/secrets/ops_agent_token
+      MCP_TOKEN_FILE: /run/secrets/ops_mcp_token
+    volumes:
+      # Alertmanager → 에이전트 인증 토큰 (Alertmanager 와 같은 파일)
+      - type: bind
+        source: ./secrets/ops_agent_token
+        target: /run/secrets/ops_agent_token
+        read_only: true
+        bind:
+          create_host_path: false
+      # 에이전트 → MCP 서버 인증 토큰 (#28 과 같은 파일)
+      - ./secrets/ops_mcp_token:/run/secrets/ops_mcp_token:ro
+    networks:
+      - monitoring                      # Alertmanager 가 알림을 보내고, 에이전트가 MCP 서버에 접속한다. 호스트 포트 없음
+    depends_on:
+      - ops-mcp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
 networks:
