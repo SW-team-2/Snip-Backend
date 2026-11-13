@@ -115,8 +115,10 @@ uvicorn app.main:app --reload --port 8000
 참고:
 
 ```bash
-# 테스트
-pytest
+# 테스트: 테스트 전용 Postgres 필요 (개발 DB 5432 와 별도, 5433, 데이터는 메모리에만 저장)
+docker run -d --name snip-test-db -p 5433:5432 -e POSTGRES_USER=snip -e POSTGRES_PASSWORD=snip -e POSTGRES_DB=snip_test --tmpfs /var/lib/postgresql/data postgres:16
+TEST_DATABASE_URL=postgresql://snip:snip@localhost:5433/snip_test pytest
+docker rm -f snip-test-db   # 정리
 
 # 린트
 ruff check .
