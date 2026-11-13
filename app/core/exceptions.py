@@ -80,7 +80,21 @@ class _UnhandledErrorMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         except Exception as exc:
             UNHANDLED_EXCEPTIONS.labels(type(exc).__name__).inc()
-            logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+            # 접근 로그와 같은 필드를 함께 남긴다. 에러 로그만 봐도 어느 API 에서 났는지 알 수 있고,
+            # route(라우트 템플릿)로 묶으면 단축 코드마다 갈라지지 않는다.
+            # 라우터가 경로를 매칭한 뒤 scope 에 route 를 넣으므로 call_next 이후에는 읽을 수 있다.
+            route = getattr(request.scope.get("route"), "path", "__unmatched__")
+            logger.exception(
+                "Unhandled error on %s %s",
+                request.method,
+                request.url.path,
+                extra={
+                    "method": request.method,
+                    "path": request.url.path,
+                    "route": route,
+                    "status": 500,
+                },
+            )
             return error_response(500, "INTERNAL_ERROR", "서버 오류가 발생했습니다.")
 
 

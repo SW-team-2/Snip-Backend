@@ -1,0 +1,2 @@
+# MCP Python SDK 2.x (FastMCP → MCPServer). httpx2 · uvicorn · starlette 는 이 패키지의 의존성으로 함께 설치된다.
+mcp==2.3.0
