@@ -130,9 +130,12 @@ pipeline {
                         sh '''
 set -eu
 
-# compose 파일과 .env(+ 이번 배포의 이미지·포트·프로젝트 이름)를 팀 서버로 전송
+# compose 파일·배포 도구와 .env(+ 이번 배포의 이미지·포트·프로젝트 이름)를 팀 서버로 전송
+# deployctl.sh: 배포 이력 기록 · 롤백 (ops/scripts/README.md)
 ssh "$REMOTE" "mkdir -p ${DEPLOY_DIR}"
 scp docker-compose.yml "$REMOTE:${DEPLOY_DIR}/docker-compose.yml"
+scp ops/scripts/deployctl.sh "$REMOTE:${DEPLOY_DIR}/deployctl.sh"
+ssh "$REMOTE" "chmod 755 ${DEPLOY_DIR}/deployctl.sh"
 {
   cat "$ENV_FILE"; echo
   echo "APP_IMAGE=${IMAGE_NAME}:${IMAGE_TAG}"
@@ -142,10 +145,14 @@ scp docker-compose.yml "$REMOTE:${DEPLOY_DIR}/docker-compose.yml"
 
 # 원격 스크립트는 stdin 으로 전달되므로, stdin 을 읽는 명령이 뒤쪽 스크립트를 삼키지 않도록
 # 전체를 { } 로 감싼다 (bash 가 블록 전체를 먼저 읽은 뒤 실행). 블록 끝까지 못 가면 실패로 처리.
-ssh "$REMOTE" "DEPLOY_DIR='${DEPLOY_DIR}' bash -se" <<'ENDSSH'
+ssh "$REMOTE" "DEPLOY_DIR='${DEPLOY_DIR}' GIT_COMMIT='${GIT_COMMIT}' BUILD_NUMBER='${BUILD_NUMBER}' bash -se" <<'ENDSSH'
 {
 set -euo pipefail
 cd "$DEPLOY_DIR"
+
+# 롤백(deployctl.sh rollback)과 동시에 돌지 않도록 같은 잠금 파일을 쓴다
+exec 9>.deploy.lock
+flock -w 600 9 || { echo "다른 배포·롤백이 진행 중입니다."; exit 1; }
 
 IMAGE=$(grep '^APP_IMAGE=' .env | tail -n1 | cut -d= -f2-)
 docker pull "$IMAGE"
@@ -158,6 +165,9 @@ docker compose up -d --no-deps fastapi-app
 # 헬스 체크 (컨테이너 이름 대신 compose 서비스 이름으로 접근)
 for i in $(seq 1 15); do
   if docker compose exec -T fastapi-app python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')" < /dev/null; then
+    # 성공한 배포만 이력에 남긴다 (롤백 대상 후보). 기록 실패는 배포 실패로 보지 않는다.
+    ./deployctl.sh record-deploy "$IMAGE" "$GIT_COMMIT" "$BUILD_NUMBER" < /dev/null \
+      || echo "경고: 배포 이력을 기록하지 못했습니다."
     docker image prune -f
     docker compose ps
     exit 0

@@ -299,7 +299,8 @@ Snip-Backend/
 │   └── core/                # 설정, 예외 처리, DB 세션, 로그, 메트릭
 ├── alembic/                 # DB 마이그레이션
 ├── ops/
-│   └── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
+│   ├── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
+│   └── scripts/             # deployctl.sh: 배포 이력 기록 · 롤백
 ├── docs/
 │   └── api/openapi.yaml     # API 명세 원본
 ├── tests/
