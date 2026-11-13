@@ -19,7 +19,10 @@
 
 set -euo pipefail
 
-DEPLOY_DIR="${DEPLOY_DIR:-$(cd "$(dirname "$0")" && pwd)}"
+# 배포 폴더 = 이 스크립트가 있는 폴더 (절대 경로).
+# 환경변수 DEPLOY_DIR 은 쓰지 않는다. Jenkins 는 상대 경로(snip-backend)를 넘기고 그 폴더로 cd 한 뒤
+# 이 스크립트를 부르므로, 물려받은 값을 쓰면 snip-backend/snip-backend 를 찾다가 실패한다.
+DEPLOY_DIR="$(cd "$(dirname "$0")" && pwd)"
 HISTORY="$DEPLOY_DIR/deploy-history.jsonl"
 ENV_FILE="$DEPLOY_DIR/.env"
 LOCK_FILE="$DEPLOY_DIR/.deploy.lock"
