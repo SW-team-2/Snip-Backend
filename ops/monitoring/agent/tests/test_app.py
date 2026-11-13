@@ -1,26 +1,9 @@
 import pytest
+from conftest import AGENT_TOKEN, MCP_TOKEN
 from fastapi.testclient import TestClient
 
 from snip_ops_agent.app import create_app
 from snip_ops_agent.config import ConfigError, Settings
-
-AGENT_TOKEN = "a" * 40
-MCP_TOKEN = "m" * 40
-
-
-@pytest.fixture
-def env(tmp_path):
-    agent_file = tmp_path / "ops_agent_token"
-    agent_file.write_text(AGENT_TOKEN + "\n", encoding="utf-8")
-    mcp_file = tmp_path / "ops_mcp_token"
-    mcp_file.write_text(MCP_TOKEN, encoding="utf-8")
-    return {
-        "ANTHROPIC_API_KEY": "sk-ant-test",
-        "DISCORD_BOT_TOKEN": "discord-test",
-        "DISCORD_CHANNEL_ID": "123456789012345678",
-        "AGENT_TOKEN_FILE": str(agent_file),
-        "MCP_TOKEN_FILE": str(mcp_file),
-    }
 
 
 def test_settings_load_from_env_and_files(env):
@@ -29,13 +12,26 @@ def test_settings_load_from_env_and_files(env):
     assert s.mcp_token == MCP_TOKEN
     assert s.mcp_url == "http://snip-ops-mcp:8000/mcp"
     assert s.grafana_url is None
+    assert s.alert_cooldown_minutes == 60
 
 
 def test_optional_settings(env):
-    env |= {"MCP_URL": "http://mcp:9000/mcp", "GRAFANA_URL": "http://grafana:3000/"}
+    env |= {
+        "MCP_URL": "http://mcp:9000/mcp",
+        "GRAFANA_URL": "http://grafana:3000/",
+        "ALERT_COOLDOWN_MINUTES": "15",
+    }
     s = Settings.from_env(env)
     assert s.mcp_url == "http://mcp:9000/mcp"
     assert s.grafana_url == "http://grafana:3000"
+    assert s.alert_cooldown_minutes == 15
+
+
+@pytest.mark.parametrize("value", ["0", "-5", "abc"])
+def test_cooldown_must_be_positive_number(env, value):
+    env["ALERT_COOLDOWN_MINUTES"] = value
+    with pytest.raises(ConfigError, match="ALERT_COOLDOWN_MINUTES"):
+        Settings.from_env(env)
 
 
 def test_secrets_are_not_in_repr(env):

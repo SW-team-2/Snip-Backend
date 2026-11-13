@@ -6,6 +6,7 @@
   DISCORD_CHANNEL_ID   보고서를 올릴 채널 ID (숫자)
   GRAFANA_URL          보고서에 붙일 Grafana 주소 (선택)
   MCP_URL              #28 MCP 서버 주소 (기본 http://snip-ops-mcp:8000/mcp)
+  ALERT_COOLDOWN_MINUTES  같은 알림(fingerprint)을 다시 분석하지 않는 시간 (기본 60)
 
 비밀 파일 (서버 ~/snip-monitoring/secrets/, 커밋하지 않는다)
   AGENT_TOKEN_FILE     Alertmanager → 에이전트 webhook 인증 토큰
@@ -35,6 +36,7 @@ class Settings:
     discord_channel_id: str
     mcp_url: str = "http://snip-ops-mcp:8000/mcp"
     grafana_url: str | None = None
+    alert_cooldown_minutes: float = 60
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -66,9 +68,26 @@ class Settings:
             discord_channel_id=required("DISCORD_CHANNEL_ID"),
             mcp_url=env.get("MCP_URL", "").strip() or cls.mcp_url,
             grafana_url=env.get("GRAFANA_URL", "").strip().rstrip("/") or None,
+            alert_cooldown_minutes=_positive_number(
+                env, "ALERT_COOLDOWN_MINUTES", cls.alert_cooldown_minutes, errors
+            ),
         )
         if settings.discord_channel_id and not settings.discord_channel_id.isdigit():
             errors.append("DISCORD_CHANNEL_ID 는 숫자여야 합니다")
         if errors:
             raise ConfigError("\n".join(errors))
         return settings
+
+
+def _positive_number(env: Mapping[str, str], name: str, default: float, errors: list[str]) -> float:
+    raw = env.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        errors.append(f"{name} 는 0보다 큰 숫자여야 합니다: {raw}")
+        return default
+    return value
