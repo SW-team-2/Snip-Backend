@@ -53,7 +53,7 @@ def _list_tools(url: str, token: str | None):
 
 
 def test_correct_token_can_use_tools(base_url):
-    assert _list_tools(base_url, TOKEN) == []  # 도구는 다음 커밋부터 추가된다
+    assert "get_pod_status" in _list_tools(base_url, TOKEN)
 
 
 @pytest.mark.parametrize("token", [None, "wrong-token", TOKEN + "x"])
