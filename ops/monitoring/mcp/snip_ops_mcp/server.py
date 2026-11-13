@@ -5,6 +5,7 @@
 
 import json
 from collections import Counter
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
@@ -20,6 +21,7 @@ from snip_ops_mcp.backends import (
     Docker,
     Loki,
     Prometheus,
+    summarize,
 )
 
 INSTRUCTIONS = """\
@@ -48,6 +50,82 @@ _LOG_FIELDS = (
 _MAX_MSG = 500
 _MAX_STACK_TAIL = 800
 
+_J = 'job="snip-api"'
+# 모든 시리즈에 같은 값이라 정보가 없는 라벨. 결과에서 뺀다.
+_DROP_LABELS = frozenset({"__name__", "job", "instance", "env"})
+
+
+@dataclass(frozen=True)
+class MetricPreset:
+    description: str
+    unit: str
+    queries: tuple[tuple[str, str], ...]  # (시리즈 이름, PromQL)
+
+
+# AI 가 임의 PromQL 을 실행하지 못하도록 미리 정한 질의만 쓴다.
+METRICS: dict[str, MetricPreset] = {
+    "request_rate": MetricPreset(
+        "전체 요청 수(초당)",
+        "req/s",
+        (("total", f"sum(rate(snip_http_requests_total{{{_J}}}[1m]))"),),
+    ),
+    "status_codes": MetricPreset(
+        "상태 코드별 요청 수(초당)",
+        "req/s",
+        (("by_status", f"sum by (status) (rate(snip_http_requests_total{{{_J}}}[1m]))"),),
+    ),
+    "error_rate": MetricPreset(
+        "5xx 응답 비율 (0~1). 요청이 없는 구간은 값 없음",
+        "ratio",
+        (
+            (
+                "5xx_ratio",
+                f'(sum(rate(snip_http_requests_total{{{_J}, status=~"5.."}}[1m])) or vector(0))'
+                f" / (sum(rate(snip_http_requests_total{{{_J}}}[1m])) > 0)",
+            ),
+        ),
+    ),
+    "latency_p95": MetricPreset(
+        "경로(route)별 p95 응답 시간",
+        "seconds",
+        (
+            (
+                "by_route",
+                "histogram_quantile(0.95, sum by (le, path) "
+                f"(rate(snip_http_request_duration_seconds_bucket{{{_J}}}[5m])))",
+            ),
+        ),
+    ),
+    "db_pool": MetricPreset(
+        "DB 연결 사용량. in_use 가 max 에 붙어 있으면 요청이 연결을 기다리는 중",
+        "connections",
+        (
+            ("in_use", f"snip_db_pool_connections_in_use{{{_J}}}"),
+            ("max", f"snip_db_pool_connections_max{{{_J}}}"),
+        ),
+    ),
+    "unhandled_exceptions": MetricPreset(
+        "처리되지 않은 예외 수 (5분 증가량, 예외 종류별)",
+        "count/5m",
+        (
+            (
+                "by_exc_type",
+                f"sum by (exc_type) (increase(snip_unhandled_exceptions_total{{{_J}}}[5m]))",
+            ),
+        ),
+    ),
+    "click_record_failures": MetricPreset(
+        "클릭 저장 실패 수 (5분 증가량). 응답 코드에는 드러나지 않는 실패",
+        "count/5m",
+        (("failures", f"sum(increase(snip_click_record_failures_total{{{_J}}}[5m]))"),),
+    ),
+    "up": MetricPreset(
+        "메트릭 수집 성공 여부 (1 정상, 0 수집 실패)",
+        "bool",
+        (("up", f"up{{{_J}}}"),),
+    ),
+}
+
 LogLevel = Literal["error", "warning", "all"]
 LogContainer = Literal["snip-api", "snip-db"]
 _MINUTES_HELP = "최근 몇 분(1~60)"
@@ -55,6 +133,17 @@ _LEVEL_HELP = "error: 에러만, warning: 경고 이상, all: 전부"
 _CONTAINER_HELP = "snip-api(앱) 또는 snip-db(PostgreSQL)"
 _CONTAINS_HELP = "이 문자열이 들어간 줄만 (예: request_id, 예외 이름)"
 _NO_HISTORY = "배포 이력 파일이 없습니다 (이력 기록 기능 도입 이전이거나 경로 설정 오류)."
+
+MetricName = Literal[
+    "request_rate",
+    "status_codes",
+    "error_rate",
+    "latency_p95",
+    "db_pool",
+    "unhandled_exceptions",
+    "click_record_failures",
+    "up",
+]
 
 
 def _iso(ns: int) -> str:
@@ -220,4 +309,38 @@ def build_server(
             result["note"] = _NO_HISTORY
         return result
 
+    @server.tool(annotations=READ_ONLY)
+    async def get_service_metrics(
+        metric: Annotated[MetricName, Field(description=_metric_help())],
+        minutes: Annotated[int, Field(ge=5, le=180, description="최근 몇 분(5~180)")] = 30,
+    ) -> dict[str, Any]:
+        """Prometheus 에서 미리 정한 지표 하나를 조회해 시리즈별 요약값을 돌려준다.
+
+        요약값: current(마지막 값), min, max, avg. 값이 없는 구간(요청 없음)은 계산에서 뺀다.
+        장애 시작 시점·규모를 볼 때는 minutes 를 넉넉히 잡고 max 와 current 를 비교한다.
+        """
+        preset = METRICS[metric]
+        step = max(15, minutes * 60 // 60)  # 시리즈당 최대 60개 점
+        series_out = []
+        for name, expr in preset.queries:
+            try:
+                series = await prometheus.query_range(expr, minutes, step)
+            except BackendError as exc:
+                raise ToolError(str(exc)) from exc
+            for labels, values in series:
+                labels = {k: v for k, v in labels.items() if k not in _DROP_LABELS}
+                series_out.append({"series": name, "labels": labels, **summarize(values)})
+        return {
+            "metric": metric,
+            "description": preset.description,
+            "unit": preset.unit,
+            "minutes": minutes,
+            "step_seconds": step,
+            "series": series_out,
+        }
+
     return server
+
+
+def _metric_help() -> str:
+    return "조회할 지표. " + "; ".join(f"{k}: {v.description}" for k, v in METRICS.items())

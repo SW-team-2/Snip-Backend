@@ -1,12 +1,13 @@
 import asyncio
 import json
+import math
 from pathlib import Path
 
 import httpx2
 import pytest
 from mcp import Client
 
-from snip_ops_mcp.backends import DeployHistory, Docker, Loki, Prometheus
+from snip_ops_mcp.backends import DeployHistory, Docker, Loki, Prometheus, summarize
 from snip_ops_mcp.server import build_logql, build_server, compact_log
 
 NS = 1_000_000_000
@@ -92,6 +93,26 @@ def api_container(image="hjkim18/snip-backend:prod-6", **state):
             **state,
         },
     }
+
+
+# ── 도구 목록 ─────────────────────────────────────────────────
+
+
+def test_lists_four_read_only_tools(server):
+    async def run():
+        async with Client(server) as c:
+            return (await c.list_tools()).tools
+
+    tools = {t.name: t for t in asyncio.run(run())}
+
+    assert set(tools) == {
+        "get_pod_status",
+        "search_error_logs",
+        "get_deployment_history",
+        "get_service_metrics",
+    }
+    assert all(t.annotations.read_only_hint for t in tools.values())
+    assert tools["search_error_logs"].input_schema["properties"]["minutes"]["maximum"] == 60
 
 
 # ── get_pod_status ────────────────────────────────────────────
@@ -279,6 +300,76 @@ def test_deployment_history_without_file_explains(server, upstream, history_file
 
     assert data["entries"] == []
     assert "배포 이력 파일이 없습니다" in data["note"]
+
+
+# ── get_service_metrics ───────────────────────────────────────
+
+
+def test_summarize_ignores_nan():
+    assert summarize([math.nan, 0.1, 0.3, math.nan]) == {
+        "current": 0.3,
+        "min": 0.1,
+        "max": 0.3,
+        "avg": 0.2,
+    }
+    assert summarize([math.nan]) == {"current": None, "min": None, "max": None, "avg": None}
+
+
+def test_service_metrics_latency_by_route(server, upstream):
+    upstream.prom_results["snip_http_request_duration_seconds_bucket"] = [
+        {
+            "metric": {"path": "/{code}", "job": "snip-api", "instance": "snip-api:8000"},
+            "values": [[1, "0.05"], [2, "NaN"], [3, "0.4"]],
+        },
+    ]
+
+    data = payload(call(server, "get_service_metrics", {"metric": "latency_p95", "minutes": 180}))
+
+    assert data["unit"] == "seconds"
+    assert data["step_seconds"] == 180  # 180분 / 60개 점
+    assert data["series"] == [
+        {
+            "series": "by_route",
+            "labels": {"path": "/{code}"},
+            "current": 0.4,
+            "min": 0.05,
+            "max": 0.4,
+            "avg": 0.225,
+        }
+    ]
+
+
+def test_service_metrics_db_pool_runs_both_queries(server, upstream):
+    upstream.prom_results["snip_db_pool_connections_in_use"] = [
+        {"metric": {}, "values": [[1, "3"], [2, "15"]]}
+    ]
+    upstream.prom_results["snip_db_pool_connections_max"] = [
+        {"metric": {}, "values": [[1, "15"], [2, "15"]]}
+    ]
+
+    data = payload(call(server, "get_service_metrics", {"metric": "db_pool"}))
+
+    assert all(s["labels"] == {} for s in data["series"])  # __name__ 등은 뺀다
+    assert [(s["series"], s["current"]) for s in data["series"]] == [
+        ("in_use", 15.0),
+        ("max", 15.0),
+    ]
+
+
+def test_service_metrics_rejects_unknown_metric(server, upstream):
+    result = call(server, "get_service_metrics", {"metric": "snip_http_requests_total"})
+
+    assert result.is_error
+    assert upstream.requests == []
+
+
+def test_service_metrics_returns_tool_error_when_prometheus_is_down(server, upstream):
+    upstream.fail = "prom"
+
+    result = call(server, "get_service_metrics", {"metric": "up"})
+
+    assert result.is_error
+    assert "Prometheus 에 연결하지 못했습니다" in result.content[0].text
 
 
 def test_history_tail_reads_real_deployctl_format(tmp_path: Path):
