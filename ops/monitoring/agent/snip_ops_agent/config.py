@@ -7,6 +7,7 @@
   GRAFANA_URL          보고서에 붙일 Grafana 주소 (선택)
   MCP_URL              #28 MCP 서버 주소 (기본 http://snip-ops-mcp:8000/mcp)
   ALERT_COOLDOWN_MINUTES  같은 알림(fingerprint)을 다시 분석하지 않는 시간 (기본 60)
+  ANALYSIS_TIMEOUT_SECONDS  분석 1건의 전체 시간 제한 (기본 180)
 
 비밀 파일 (서버 ~/snip-monitoring/secrets/, 커밋하지 않는다)
   AGENT_TOKEN_FILE     Alertmanager → 에이전트 webhook 인증 토큰
@@ -37,6 +38,7 @@ class Settings:
     mcp_url: str = "http://snip-ops-mcp:8000/mcp"
     grafana_url: str | None = None
     alert_cooldown_minutes: float = 60
+    analysis_timeout_seconds: float = 180
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -70,6 +72,9 @@ class Settings:
             grafana_url=env.get("GRAFANA_URL", "").strip().rstrip("/") or None,
             alert_cooldown_minutes=_positive_number(
                 env, "ALERT_COOLDOWN_MINUTES", cls.alert_cooldown_minutes, errors
+            ),
+            analysis_timeout_seconds=_positive_number(
+                env, "ANALYSIS_TIMEOUT_SECONDS", cls.analysis_timeout_seconds, errors
             ),
         )
         if settings.discord_channel_id and not settings.discord_channel_id.isdigit():

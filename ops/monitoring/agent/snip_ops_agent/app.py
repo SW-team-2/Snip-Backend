@@ -11,12 +11,15 @@ import logging
 import os
 import sys
 
+import anthropic
 import uvicorn
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, status
 
 from snip_ops_agent.alerts import AlertGroup, AlertTriage, Job
+from snip_ops_agent.analysis import Analyzer
 from snip_ops_agent.config import ConfigError, Settings
-from snip_ops_agent.handlers import JobHandler, LoggingHandler
+from snip_ops_agent.handlers import AgentHandler, JobHandler, LoggingHandler
+from snip_ops_agent.mcp_tools import connect
 
 log = logging.getLogger("snip_ops_agent")
 
@@ -90,8 +93,13 @@ def main() -> None:
         settings = Settings.from_env(os.environ)
     except ConfigError as exc:
         raise SystemExit(f"설정 오류로 시작하지 않습니다:\n{exc}") from exc
+    analyzer = Analyzer(
+        anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key),
+        lambda: connect(settings.mcp_url, settings.mcp_token),
+        timeout_seconds=settings.analysis_timeout_seconds,
+    )
     uvicorn.run(
-        create_app(settings),
+        create_app(settings, handler=AgentHandler(analyzer)),
         host="0.0.0.0",
         port=int(os.environ.get("PORT", "8000")),
         proxy_headers=False,
