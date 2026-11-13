@@ -1,21 +1,23 @@
 # 운영 모니터링 스택
 
-운영(prod) API 의 메트릭·로그를 수집하고, 장애 조건에서 Discord 로 알림을 보낸다.
+운영(prod) API 의 메트릭·로그를 수집하고, 장애 조건에서 AI 분석 에이전트가 원인을 조사해 Discord 로 보고한다.
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
 | `snip-prometheus` | `snip-api:8000/metrics` 수집(15초), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
-| `snip-alertmanager` | 알림 묶기·반복 제어 후 Discord 전송 | 내부 `:9093` |
+| `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
 | `snip-alloy` | Docker 로그 중 `snip-api`, `snip-db` 만 Loki 로 전송 | 내부 `:12345` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
 | `snip-docker-proxy` | MCP 서버의 Docker 조회 전용 프록시 (쓰기 API 차단) | 내부 전용 네트워크 `:2375` |
+| `snip-ops-agent` | AI 장애 1차 분석 에이전트. 알림을 받아 Claude 가 MCP 도구로 원인을 조사하고 Discord 봇으로 보고. [agent/README.md](agent/README.md) | 내부 `:8000` |
 
 ```
-snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ Discord
-   │ 컨테이너 로그                    │
-   └──▶ snip-alloy ──▶ snip-loki      └──▶ snip-grafana ◀── snip-loki
+snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
+   │ 컨테이너 로그                    │                   │                │   └──▶ Discord 봇 (보고)
+   └──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker
+                                      └──▶ snip-grafana   └─(에이전트 전달 실패 시)─▶ Discord webhook
          (모두 snip-monitoring 네트워크)
 ```
 
@@ -31,6 +33,7 @@ snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanag
 | `SnipRedirectLatencyHigh` | `GET /{code}` p95 > 300ms 5분 | warning |
 | `SnipAnalyticsLatencyHigh` | 분석 API p95 > 1s 5분 | warning |
 | `SnipClickRecordFailures` | 클릭 저장 실패가 5분 안에 1건 이상, 2분 지속 | warning |
+| `SnipOpsAgentUnreachable` (`rules/ops-agent.yml`) | Alertmanager → AI 에이전트 전달 실패가 10분 안에 1건 이상. **Discord webhook 으로 직접** 보낸다 | critical |
 
 지연 기준은 `loadtest/README.md` 의 합격 기준과 같다. 알림별 확인·조치 순서는 [RUNBOOK.md](RUNBOOK.md) 에 있다. `SnipApiDown` 이 울리는 동안에는 나머지 알림을 보내지 않는다.
 
@@ -49,7 +52,7 @@ cp -a ~/snip-monitoring ~/snip-monitoring.bak-$(date +%Y%m%d)
 docker compose -p grafana down
 
 # 3) 레포의 ops/monitoring 을 서버로 복사 (로컬에서 실행)
-rsync -av --exclude secrets --exclude .env ops/monitoring/ <계정>@<팀서버>:~/snip-monitoring/
+rsync -av --exclude secrets --exclude .env --exclude agent.env ops/monitoring/ <계정>@<팀서버>:~/snip-monitoring/
 
 # 4) 비밀값 생성 (서버에서). Alertmanager 는 nobody 사용자로 실행되므로 파일은 644, 폴더는 700 으로 막는다
 mkdir -p ~/snip-monitoring/secrets && chmod 700 ~/snip-monitoring/secrets
@@ -62,6 +65,8 @@ cd ~/snip-monitoring && docker compose up -d
 ```
 
 > `secrets/discord_webhook_url` 이 없으면 Docker 가 같은 이름의 **빈 폴더**를 만들고 Alertmanager 가 시작하지 못한다. 4) 를 먼저 한다.
+>
+> compose 에는 MCP 서버(#28)와 AI 에이전트(#29)도 있다. 처음 적용하는 서버라면 5) 전에 아래 두 절의 비밀값(`secrets/ops_mcp_token`, `secrets/ops_agent_token`)과 배포 이력 파일도 만든다. `secrets/ops_agent_token` 이 없으면 Alertmanager 가 시작을 거부한다.
 
 ## MCP 서버 추가 (#28, 위 적용을 마친 서버에서 1회)
 
@@ -82,6 +87,49 @@ docker compose up -d --build docker-proxy ops-mcp
 # 4) 확인
 docker exec snip-ops-mcp python -m snip_ops_mcp.try_tools get_pod_status
 ```
+
+## AI 에이전트 추가 (#29, MCP 서버를 적용한 서버에서 1회)
+
+적용하면 **알림이 Discord webhook 대신 에이전트로 간다.** 에이전트가 원인을 분석해 Discord **봇**으로 보고하고,
+에이전트로 전달하지 못할 때만 `SnipOpsAgentUnreachable` 이 기존 Discord webhook 으로 간다.
+
+```bash
+cd ~/snip-monitoring
+
+# 1) Discord 봇 준비 (Discord 에서, 1회)
+#    Developer Portal → New Application → Bot → Reset Token 으로 봇 토큰 발급
+#    OAuth2 → URL Generator: scope bot, 권한 View Channel · Send Messages · Embed Links
+#    (#30 대비 Create Public Threads · Send Messages in Threads 도) → 생성된 URL 로 서버에 초대
+#    개발자 모드 → 보고 채널(#monitoring) 우클릭 → 채널 ID 복사
+#    기존 Snip-bot 은 webhook 이라 봇 토큰으로 쓸 수 없다.
+
+# 2) 알림 수신 토큰 (32자 이상). Alertmanager(nobody)와 에이전트가 읽으므로 644. 채팅·레포에 붙이지 않는다.
+python3 -c "import secrets; print(secrets.token_hex(32))" > secrets/ops_agent_token
+chmod 644 secrets/ops_agent_token
+
+# 3) agent.env 작성 (양식: agent/agent.env.example). .env 에 넣지 않는다 (Grafana 가 읽음)
+cp agent/agent.env.example agent.env && chmod 600 agent.env && vi agent.env
+
+# 4) 레포의 ops/monitoring 을 다시 복사한 뒤 (agent/ 포함, agent.env 는 --exclude) 설정 검증
+docker run --rm -v "$PWD/alertmanager:/etc/alertmanager:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" \
+  --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
+docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 \
+  check config /etc/prometheus/prometheus.yml
+
+# 5) 에이전트 기동 → healthy 확인 → Alertmanager · Prometheus 에 반영
+docker compose up -d --build ops-agent
+docker compose ps ops-agent
+docker compose up -d alertmanager           # 새 토큰 파일 마운트 때문에 restart 가 아니라 up 으로 다시 만든다
+docker exec snip-prometheus wget -qO- --post-data='' localhost:9090/-/reload
+
+# 6) 끝까지 확인: 테스트 알림 → Discord 에 🚨 보고(분석 1건, Claude 비용 발생) → 약 5분 뒤 ✅ 해결됨
+docker exec snip-alertmanager amtool alert add SnipTestAlert severity=warning \
+  --annotation=summary="AI 에이전트 연결 테스트" --end="$(date -u -d '+5 min' +%Y-%m-%dT%H:%M:%SZ)" \
+  --alertmanager.url=http://localhost:9093
+docker logs -f snip-ops-agent                # alerts received → analysis done → discord report sent
+```
+
+> 에이전트를 멈추고(`docker compose stop ops-agent`) 테스트 알림을 보내면 약 10분 안에 `SnipOpsAgentUnreachable` 이 기존 Discord webhook 으로 와야 한다 (안전망 확인).
 
 ## 확인
 
@@ -104,6 +152,7 @@ Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)
 | Alertmanager | `docker compose restart alertmanager` |
 | Alloy · Loki | `docker compose restart alloy` / `loki` |
 | MCP 서버 코드 (`mcp/`) | `docker compose up -d --build ops-mcp` |
+| AI 에이전트 코드 (`agent/`) · `agent.env` | `docker compose up -d --build ops-agent` |
 | Grafana 대시보드 JSON | 30초 내 자동 반영 |
 
 변경 전 검증:
@@ -112,6 +161,7 @@ Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)
 docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
 docker run --rm -v "$PWD/loki/loki.yml:/etc/loki/loki.yml:ro" grafana/loki:3.5.3 -config.file=/etc/loki/loki.yml -verify-config
 docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/alloy/config.alloy
+docker run --rm -v "$PWD/alertmanager:/etc/alertmanager:ro" -v "$PWD/secrets:/etc/alertmanager/secrets:ro" --entrypoint amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
 ```
 
 ## 로그 검색 (Grafana Explore → Loki)
@@ -127,4 +177,5 @@ docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/all
 
 ## 이후 작업
 
-- Alertmanager 수신처를 AI 분석 에이전트로 변경 (#29, 지금은 Discord 직접 전송)
+- 보고서에 [롤백 승인] / [거절] 버튼과 승인 후 롤백 실행 (#30)
+- 장애 시나리오 시연과 운영 문서 (#31)
