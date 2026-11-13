@@ -1,6 +1,6 @@
 # 알림 대응 Runbook
 
-운영 알림(`prometheus/rules/snip-api.yml`)이 왔을 때 확인하고 조치하는 순서다.
+운영 알림(`prometheus/rules/*.yml`)이 왔을 때 확인하고 조치하는 순서다.
 각 알림의 `runbook_url` 이 이 문서의 해당 절을 가리킨다.
 
 명령은 팀 서버에서 실행한다. 대시보드는 Grafana **Snip / Snip API (운영)**.
@@ -103,3 +103,21 @@ cd ~/snip-backend
 **조치**
 - DB 문제면 DB 를 복구한다. 실패한 동안의 클릭은 되살릴 수 없으므로 장애 시간대를 기록해 둔다 (통계 해석 시 참고)
 - 코드·스키마 문제면 직전 태그로 롤백한다 ("공통 → 롤백")
+
+## SnipOpsAgentUnreachable
+
+**의미:** Alertmanager 가 AI 분석 에이전트(`snip-ops-agent`)로 알림을 보내지 못했다. 이 알림만 에이전트를 거치지 않고 Discord webhook 으로 온다. **그 사이에 울린 장애 알림은 AI 보고 없이 Alertmanager 에만 있다.**
+
+**확인**
+1. 놓친 알림부터 본다: `docker exec snip-alertmanager amtool alert query --alertmanager.url=http://localhost:9093` — 지금 울리는 알림이 있으면 해당 절의 절차로 바로 대응한다
+2. `cd ~/snip-monitoring && docker compose ps ops-agent` — 꺼졌거나 재시작을 반복하는지
+3. `docker logs --tail 50 snip-ops-agent` — `설정 오류로 시작하지 않습니다` 면 `agent.env` · `secrets/ops_agent_token` 문제
+4. `docker logs --since 15m snip-alertmanager 2>&1 | grep -i ops-agent` — 401(토큰 불일치) · 연결 거부 · 타임아웃 구분
+
+**조치**
+- 꺼져 있음: `docker compose up -d ops-agent`
+- 설정 오류: `agent.env` 를 고친 뒤 `docker compose up -d ops-agent` (양식: `agent/agent.env.example`)
+- 401: Alertmanager 와 에이전트가 같은 `secrets/ops_agent_token` 을 읽는지 확인하고 `docker compose up -d alertmanager ops-agent`
+- 에이전트를 당장 살릴 수 없으면 알림을 Discord 로 직접 보내도록 되돌린다: `alertmanager/alertmanager.yml` 의 `route.receiver` 를 `discord` 로 바꾸고 `docker compose restart alertmanager`
+
+복구되면 10분 안에 이 알림이 해결(resolved)로 바뀐다.

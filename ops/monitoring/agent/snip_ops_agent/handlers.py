@@ -1,0 +1,125 @@
+"""분류된 알림 작업을 처리하는 쪽.
+
+  analyze   Claude 분석 → Discord 보고 (실패하면 "자동 분석 실패" 보고)
+  resolved  Discord 에 "해결됨" 보고
+  busy      Discord 에 "분석 중이라 건너뜀" 보고
+
+결과는 로그에도 남긴다. Discord 전송이 실패해도 에이전트는 멈추지 않는다.
+보낸 메시지는 최근 100건을 메모리에 기록해 둔다(#30 의 롤백 승인 버튼에서 찾아 쓴다).
+"""
+
+import json
+import logging
+from collections import deque
+from dataclasses import asdict, dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Protocol
+
+from snip_ops_agent import reports
+from snip_ops_agent.alerts import Job
+from snip_ops_agent.analysis import AnalysisFailed, AnalysisResult, Analyzer
+from snip_ops_agent.discord import DiscordError
+
+log = logging.getLogger("snip_ops_agent.handlers")
+
+REPORT_HISTORY = 100
+
+
+class JobHandler(Protocol):
+    async def handle(self, job: Job) -> None: ...
+
+
+class Reporter(Protocol):
+    async def send(self, embed: dict[str, Any]) -> str: ...
+
+
+def _names(job: Job) -> list[str]:
+    return sorted({a.name for a in job.alerts})
+
+
+class LoggingHandler:
+    async def handle(self, job: Job) -> None:
+        log.info("alert job: kind=%s alerts=%d names=%s", job.kind, len(job.alerts), _names(job))
+
+
+@dataclass(frozen=True)
+class ReportRecord:
+    message_id: str
+    kind: str  # analysis | failure | resolved | busy
+    alert_names: list[str]
+    fingerprints: list[str]
+    action: str | None = None
+    rollback_tag: str | None = None
+    created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+
+class AgentHandler:
+    def __init__(self, analyzer: Analyzer, reporter: Reporter, *, grafana_url: str | None = None):
+        self.analyzer = analyzer
+        self.reporter = reporter
+        self.grafana_url = grafana_url
+        self.records: deque[ReportRecord] = deque(maxlen=REPORT_HISTORY)
+
+    async def handle(self, job: Job) -> None:
+        if job.kind == "resolved":
+            log.info("alert resolved: names=%s", _names(job))
+            await self._send(job, "resolved", reports.resolved_embed(job, self.grafana_url))
+            return
+        if job.kind == "busy":
+            log.info("alert skipped (analysis in progress): names=%s", _names(job))
+            await self._send(job, "busy", reports.busy_embed(job, self.grafana_url))
+            return
+
+        try:
+            result = await self.analyzer.analyze(job.group, job.alerts)
+        except AnalysisFailed as exc:
+            log.error("analysis failed: names=%s reason=%s", _names(job), exc)
+            await self._send(job, "failure", reports.failure_embed(job, str(exc), self.grafana_url))
+            return
+        except Exception as exc:
+            # 예상하지 못한 오류여도 알림은 사람에게 전달돼야 한다.
+            log.exception("analysis crashed: names=%s", _names(job))
+            reason = f"에이전트 내부 오류 ({type(exc).__name__})"
+            await self._send(job, "failure", reports.failure_embed(job, reason, self.grafana_url))
+            return
+
+        self._log_result(job, result)
+        await self._send(
+            job,
+            "analysis",
+            reports.analysis_embed(job, result, self.grafana_url),
+            action=result.report.action,
+            rollback_tag=result.report.rollback_tag or None,
+        )
+
+    async def _send(self, job: Job, kind: str, embed: dict[str, Any], **extra: Any) -> None:
+        try:
+            message_id = await self.reporter.send(embed)
+        except DiscordError as exc:
+            log.error("discord report failed: kind=%s names=%s reason=%s", kind, _names(job), exc)
+            return
+        record = ReportRecord(
+            message_id=message_id,
+            kind=kind,
+            alert_names=_names(job),
+            fingerprints=[a.fingerprint for a in job.alerts],
+            **extra,
+        )
+        self.records.append(record)
+        log.info("discord report sent: %s", json.dumps(asdict(record), ensure_ascii=False))
+
+    @staticmethod
+    def _log_result(job: Job, result: AnalysisResult) -> None:
+        log.info(
+            "analysis done: names=%s model=%s tool_calls=%d hit_limit=%s fallback=%s "
+            "rejected_rollback_tag=%s report=%s",
+            _names(job),
+            result.model,
+            len(result.tool_calls),
+            result.hit_tool_limit,
+            result.fallback_used,
+            result.rejected_rollback_tag,
+            result.report.model_dump_json(),
+        )
+        # 비용 확인용. requests 는 Claude 호출 횟수.
+        log.info("analysis usage: %s", json.dumps(asdict(result.usage)))
