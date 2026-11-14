@@ -9,11 +9,18 @@
   ALERT_COOLDOWN_MINUTES  같은 알림(fingerprint)을 다시 분석하지 않는 시간 (기본 60)
   ANALYSIS_TIMEOUT_SECONDS  분석 1건의 전체 시간 제한 (기본 180)
 
+롤백 승인 (#30). DISCORD_APPROVER_ROLE_ID 가 있을 때만 켜지고, 켜면 아래 값이 모두 필요하다.
+  DISCORD_APPROVER_ROLE_ID  [롤백 승인] / [거절] 을 누를 수 있는 Discord 역할 ID (숫자)
+  RUNNER_URL           롤백 실행 서버 주소 (기본 http://snip-ops-runner:8000/mcp)
+  AUDIT_LOG_FILE       감사 로그 파일 (기본 /data/rollback-audit.jsonl)
+
 비밀 파일 (서버 ~/snip-monitoring/secrets/, 커밋하지 않는다)
   AGENT_TOKEN_FILE     Alertmanager → 에이전트 webhook 인증 토큰
                        (기본 /run/secrets/ops_agent_token)
   MCP_TOKEN_FILE       에이전트 → MCP 서버 인증 토큰. #28 과 같은 파일
                        (기본 /run/secrets/ops_mcp_token)
+  RUNNER_TOKEN_FILE    에이전트 → 롤백 실행 서버 인증 토큰 (기본 /run/secrets/ops_runner_token)
+  ROLLBACK_SECRET_FILE 승인 토큰 서명 키. 실행 서버와 같은 파일 (기본 /run/secrets/ops_rollback_secret)
 """
 
 from collections.abc import Mapping
@@ -39,6 +46,16 @@ class Settings:
     grafana_url: str | None = None
     alert_cooldown_minutes: float = 60
     analysis_timeout_seconds: float = 180
+    # 롤백 승인 (#30). approver_role_id 가 없으면 꺼진다.
+    discord_approver_role_id: str | None = None
+    runner_url: str = "http://snip-ops-runner:8000/mcp"
+    runner_token: str = field(default="", repr=False)
+    rollback_secret: str = field(default="", repr=False)
+    audit_log_file: str = "/data/rollback-audit.jsonl"
+
+    @property
+    def approval_enabled(self) -> bool:
+        return bool(self.discord_approver_role_id)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -62,6 +79,20 @@ class Settings:
                 errors.append(f"{name} 의 토큰은 {MIN_TOKEN_LENGTH}자 이상이어야 합니다: {path}")
             return token
 
+        role_id = env.get("DISCORD_APPROVER_ROLE_ID", "").strip() or None
+        approval: dict[str, str] = {}
+        if role_id:
+            if not role_id.isdigit():
+                errors.append("DISCORD_APPROVER_ROLE_ID 는 숫자여야 합니다")
+            approval = {
+                "runner_url": env.get("RUNNER_URL", "").strip() or cls.runner_url,
+                "runner_token": token_file("RUNNER_TOKEN_FILE", "/run/secrets/ops_runner_token"),
+                "rollback_secret": token_file(
+                    "ROLLBACK_SECRET_FILE", "/run/secrets/ops_rollback_secret"
+                ),
+                "audit_log_file": env.get("AUDIT_LOG_FILE", "").strip() or cls.audit_log_file,
+            }
+
         settings = cls(
             anthropic_api_key=required("ANTHROPIC_API_KEY"),
             agent_token=token_file("AGENT_TOKEN_FILE", "/run/secrets/ops_agent_token"),
@@ -76,7 +107,12 @@ class Settings:
             analysis_timeout_seconds=_positive_number(
                 env, "ANALYSIS_TIMEOUT_SECONDS", cls.analysis_timeout_seconds, errors
             ),
+            discord_approver_role_id=role_id,
+            **approval,
         )
+        if settings.runner_token and settings.runner_token == settings.rollback_secret:
+            # 실행 서버 토큰은 요청마다 전송되고, 서명 키는 전송되지 않는다. 같은 값을 쓰면 구분이 무의미하다.
+            errors.append("RUNNER_TOKEN_FILE 과 ROLLBACK_SECRET_FILE 은 서로 다른 값이어야 합니다")
         if settings.discord_channel_id and not settings.discord_channel_id.isdigit():
             errors.append("DISCORD_CHANNEL_ID 는 숫자여야 합니다")
         if errors:

@@ -4,7 +4,8 @@
                                                                    └─▶ Docker · Loki · Prometheus
 
 - Claude 에게는 ALLOWED_TOOLS 에 있는 읽기 전용 도구만 보여 준다. MCP 서버에 다른 도구가 생겨도
-  (예: #30 의 rollback_deployment) 여기 목록에 넣기 전에는 Claude 가 보지도, 부르지도 못한다.
+  여기 목록에 넣기 전에는 Claude 가 보지도, 부르지도 못한다. #30 의 rollback_deployment 는 아예
+  다른 서버(snip-ops-runner)에 있고, 승인 흐름(approval.py)만 접속한다.
 - 분석 1건마다 connect() 로 새로 접속하고 끝나면 닫는다. MCP 서버는 상태가 없는(stateless) 방식이다.
 - 도구가 실패하면(예: Loki 다운) 실패 결과(is_error)를 Claude 에게 그대로 넘겨
   다른 도구로 우회하게 한다. MCP 서버에 접속 자체가 안 되면 McpUnavailable 을 던지고,
@@ -106,8 +107,14 @@ def _truncate(text: str) -> str:
 
 
 @asynccontextmanager
-async def connect(url: str, token: str, timeout: float = 30.0) -> AsyncIterator[McpToolbox]:
-    """MCP 서버에 접속해 도구 목록을 받아 둔 McpToolbox 를 돌려준다."""
+async def connect(
+    url: str, token: str, timeout: float = 30.0, allowed: Sequence[str] = ALLOWED_TOOLS
+) -> AsyncIterator[McpToolbox]:
+    """MCP 서버에 접속해 도구 목록을 받아 둔 McpToolbox 를 돌려준다.
+
+    allowed 기본값은 Claude 에게 주는 읽기 전용 4종이다. 롤백 실행 서버(#30)는 에이전트가
+    allowed=("rollback_deployment",) 로 따로 접속한다. 이 경로는 Claude 에게 연결되지 않는다.
+    """
     http_client = create_mcp_http_client(
         headers={"Authorization": f"Bearer {token}"},
         timeout=httpx2.Timeout(timeout),
@@ -117,7 +124,7 @@ async def connect(url: str, token: str, timeout: float = 30.0) -> AsyncIterator[
         client = await stack.enter_async_context(
             Client(streamable_http_client(url, http_client=http_client))
         )
-        toolbox = McpToolbox(client)
+        toolbox = McpToolbox(client, allowed)
         await toolbox.load()
     except Exception as exc:
         await stack.aclose()

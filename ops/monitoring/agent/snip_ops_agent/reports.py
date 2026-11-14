@@ -108,7 +108,10 @@ def _fit_total(embed: dict[str, Any]) -> None:
 # ── 네 종류 ──────────────────────────────────────────────────────────────
 
 
-def analysis_embed(job: Job, result: AnalysisResult, grafana_url: str | None) -> dict[str, Any]:
+def analysis_embed(
+    job: Job, result: AnalysisResult, grafana_url: str | None, *, precheck: str | None = None
+) -> dict[str, Any]:
+    """precheck: 롤백 사전 검사 결과(#30). 있으면 '권장 조치' 아래 칸으로 붙인다."""
     report = result.report
     action_text, color = ACTION_TEXT[report.action]
     if report.action == "rollback":
@@ -150,6 +153,8 @@ def analysis_embed(job: Job, result: AnalysisResult, grafana_url: str | None) ->
         ],
         "footer": {"text": clip(" · ".join(footer), FOOTER_MAX)},
     }
+    if precheck:
+        embed["fields"].insert(3, _field("롤백 사전 검사", precheck))
     return _finish(embed, grafana_url)
 
 

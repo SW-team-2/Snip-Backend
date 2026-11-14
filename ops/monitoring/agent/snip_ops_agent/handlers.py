@@ -5,7 +5,10 @@
   busy      Discord 에 "분석 중이라 건너뜀" 보고
 
 결과는 로그에도 남긴다. Discord 전송이 실패해도 에이전트는 멈추지 않는다.
-보낸 메시지는 최근 100건을 메모리에 기록해 둔다(#30 의 롤백 승인 버튼에서 찾아 쓴다).
+보낸 메시지는 최근 100건을 메모리에 기록해 둔다.
+
+롤백 권장(#30): 승인 기능이 켜져 있으면 실행 서버에 사전 검사(dry_run)를 요청하고,
+통과하면 보고에 [롤백 승인] / [거절] 버튼을 붙여 승인 대기로 등록한다. 실행은 사람이 누른 뒤에만.
 """
 
 import json
@@ -18,6 +21,7 @@ from typing import Any, Protocol
 from snip_ops_agent import reports
 from snip_ops_agent.alerts import Job
 from snip_ops_agent.analysis import AnalysisFailed, AnalysisResult, Analyzer
+from snip_ops_agent.approval import ApprovalService, Precheck, approval_buttons
 from snip_ops_agent.discord import DiscordError
 
 log = logging.getLogger("snip_ops_agent.handlers")
@@ -30,7 +34,7 @@ class JobHandler(Protocol):
 
 
 class Reporter(Protocol):
-    async def send(self, embed: dict[str, Any]) -> str: ...
+    async def send(self, embed: dict[str, Any], components: list | None = None) -> str: ...
 
 
 def _names(job: Job) -> list[str]:
@@ -54,10 +58,18 @@ class ReportRecord:
 
 
 class AgentHandler:
-    def __init__(self, analyzer: Analyzer, reporter: Reporter, *, grafana_url: str | None = None):
+    def __init__(
+        self,
+        analyzer: Analyzer,
+        reporter: Reporter,
+        *,
+        grafana_url: str | None = None,
+        approvals: ApprovalService | None = None,
+    ):
         self.analyzer = analyzer
         self.reporter = reporter
         self.grafana_url = grafana_url
+        self.approvals = approvals
         self.records: deque[ReportRecord] = deque(maxlen=REPORT_HISTORY)
 
     async def handle(self, job: Job) -> None:
@@ -84,20 +96,47 @@ class AgentHandler:
             return
 
         self._log_result(job, result)
-        await self._send(
+        tag = result.report.rollback_tag
+        precheck = None
+        components = None
+        if result.report.action == "rollback" and tag and self.approvals is not None:
+            try:
+                precheck = await self.approvals.precheck(tag)
+            except Exception as exc:
+                # 사전 검사가 어떻게 실패해도 장애 보고는 나가야 한다. 버튼만 붙이지 않는다.
+                log.exception("rollback precheck crashed: tag=%s", tag)
+                precheck = Precheck(False, f"❌ 사전 검사 중 내부 오류 ({type(exc).__name__})")
+            if precheck.ok:
+                components = approval_buttons()
+        message_id = await self._send(
             job,
             "analysis",
-            reports.analysis_embed(job, result, self.grafana_url),
+            reports.analysis_embed(
+                job, result, self.grafana_url, precheck=precheck.text if precheck else None
+            ),
+            components=components,
             action=result.report.action,
-            rollback_tag=result.report.rollback_tag or None,
+            rollback_tag=tag or None,
         )
+        if components and message_id and self.approvals is not None:
+            self.approvals.register(message_id, tag, _names(job))
 
-    async def _send(self, job: Job, kind: str, embed: dict[str, Any], **extra: Any) -> None:
+    async def _send(
+        self,
+        job: Job,
+        kind: str,
+        embed: dict[str, Any],
+        components: list | None = None,
+        **extra: Any,
+    ) -> str | None:
         try:
-            message_id = await self.reporter.send(embed)
+            if components:
+                message_id = await self.reporter.send(embed, components)
+            else:
+                message_id = await self.reporter.send(embed)
         except DiscordError as exc:
             log.error("discord report failed: kind=%s names=%s reason=%s", kind, _names(job), exc)
-            return
+            return None
         record = ReportRecord(
             message_id=message_id,
             kind=kind,
@@ -107,6 +146,7 @@ class AgentHandler:
         )
         self.records.append(record)
         log.info("discord report sent: %s", json.dumps(asdict(record), ensure_ascii=False))
+        return message_id
 
     @staticmethod
     def _log_result(job: Job, result: AnalysisResult) -> None:

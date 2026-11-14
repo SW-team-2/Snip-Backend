@@ -11,7 +11,8 @@
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
 | `snip-docker-proxy` | MCP 서버의 Docker 조회 전용 프록시 (쓰기 API 차단) | 내부 전용 네트워크 `:2375` |
-| `snip-ops-agent` | AI 장애 1차 분석 에이전트. 알림을 받아 Claude 가 MCP 도구로 원인을 조사하고 Discord 봇으로 보고. [agent/README.md](agent/README.md) | 내부 `:8000` |
+| `snip-ops-agent` | AI 장애 1차 분석 에이전트. 알림을 받아 Claude 가 MCP 도구로 원인을 조사하고 Discord 봇으로 보고. 롤백 권장이면 [롤백 승인] / [거절] 버튼. [agent/README.md](agent/README.md) | 내부 `:8000` |
+| `snip-ops-runner` | 롤백 실행 서버 (#30). Discord 승인 후 에이전트가 직접 호출하는 `rollback_deployment` 하나만 제공. Claude 는 접근 불가. [mcp/README.md](mcp/README.md#롤백-실행-서버-snip-ops-runner-30) | 내부 전용 네트워크 `:8000` |
 
 ```
 snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
@@ -133,6 +134,55 @@ docker logs -f snip-ops-agent                # alerts received → analysis done
 
 > 에이전트를 멈추고(`docker compose stop ops-agent`) 테스트 알림을 보내면 약 10분 안에 `SnipOpsAgentUnreachable` 이 기존 Discord webhook 으로 와야 한다 (안전망 확인).
 
+## 롤백 승인 추가 (#30, AI 에이전트를 적용한 서버에서 1회)
+
+적용하면 AI 가 롤백을 권장한 보고에 **[롤백 승인] / [거절] 버튼**이 붙는다. 지정한 Discord 역할을 가진 사람이 승인해야만
+`snip-ops-runner` 가 `~/snip-backend/deployctl.sh rollback` 을 실행한다. 흐름은 [agent/README.md](agent/README.md#롤백-승인-30) 참고.
+
+```bash
+cd ~/snip-monitoring
+
+# 1) Discord 준비 (Discord 에서, 1회)
+#    봇 권한에 Create Public Threads · Send Messages in Threads 가 있는지 확인 (#29 에서 넣었으면 그대로)
+#    승인 역할(예: @snip-oncall)을 만들고 승인할 사람에게 준다 → 서버 설정 → 역할 우클릭 → 역할 ID 복사
+#    특권 인텐트(Message Content · Server Members)는 켜지 않아도 된다
+
+# 2) 비밀값 2개 (32자 이상, 서로 다른 값). 에이전트(uid 10003)와 실행 서버가 읽으므로 644. 채팅·레포에 붙이지 않는다.
+python3 -c "import secrets; print(secrets.token_hex(32))" > secrets/ops_runner_token     # 에이전트 → 실행 서버 인증
+python3 -c "import secrets; print(secrets.token_hex(32))" > secrets/ops_rollback_secret  # 승인 토큰 서명 키 (전송되지 않음)
+chmod 644 secrets/ops_runner_token secrets/ops_rollback_secret
+
+# 3) 실행 서버가 쓸 경로 · 사용자를 .env 에 추가 (비밀값 아님). 배포 폴더 소유자로 실행해야
+#    deployctl.sh 가 고치는 .env · deploy-history.jsonl 의 소유자가 바뀌지 않아 다음 Jenkins 배포가 깨지지 않는다.
+cat >> .env <<EOF
+SNIP_DEPLOY_DIR=$(cd ~/snip-backend && pwd)
+OPS_RUNNER_UID=$(stat -c %u ~/snip-backend)
+OPS_RUNNER_GID=$(stat -c %g ~/snip-backend)
+DOCKER_GID=$(stat -c %g /var/run/docker.sock)
+EOF
+
+# 4) agent.env 에 승인 역할 ID 추가
+echo 'DISCORD_APPROVER_ROLE_ID=<역할 ID>' >> agent.env
+
+# 5) 레포의 ops/monitoring 을 다시 복사한 뒤 (mcp/Dockerfile.runner 포함) 실행 서버 → 에이전트 순으로 기동
+docker compose up -d --build ops-runner
+docker logs snip-ops-runner                  # "rollback runner ready" 가 보여야 한다 (아니면 설정 오류 목록이 나온다)
+docker compose up -d --build ops-agent
+docker exec snip-ops-agent python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/healthz').read())"
+#   → "approval_gateway":"connected"
+
+# 6) 실행 서버 권한 확인 (아무것도 바꾸지 않는 사전 검사). 이력에서 직전 deploy 태그를 골라 dry-run 한다.
+#    잠금 파일 · docker compose · DB 리비전 조회가 실행 서버 사용자로 되는지 확인된다.
+docker exec snip-ops-runner sh -c '"$DEPLOYCTL" history 3'
+docker exec snip-ops-runner sh -c '"$DEPLOYCTL" rollback <직전 태그> --dry-run'   # "검사를 모두 통과했습니다"
+ls -l ~/snip-backend/.env ~/snip-backend/.deploy.lock                           # 소유자가 그대로인지
+```
+
+> 끝까지 확인(실제 롤백 승인)은 운영을 바꾸므로 #31 시나리오에서 팀 공지 후 진행한다.
+>
+> `docker.sock` 은 호스트 root 와 같은 권한이다. 실행 서버는 호스트 포트 없이 에이전트만 있는 내부 네트워크(`ops-exec`)에 두고,
+> Bearer 토큰과 서명된 일회용 승인 토큰을 모두 확인한 뒤에만 `deployctl.sh` 를 (셸 없이) 실행한다.
+
 ## 확인
 
 ```bash
@@ -153,7 +203,7 @@ Grafana(`http://<팀서버>:3000`) → Dashboards → **Snip / Snip API (운영)
 | Prometheus 설정·규칙 | `docker exec snip-prometheus wget -qO- --post-data='' localhost:9090/-/reload` |
 | Alertmanager | `docker compose restart alertmanager` |
 | Alloy · Loki | `docker compose restart alloy` / `loki` |
-| MCP 서버 코드 (`mcp/`) | `docker compose up -d --build ops-mcp` |
+| MCP 서버 코드 (`mcp/`) | `docker compose up -d --build ops-mcp ops-runner` (두 서버가 같은 코드를 쓴다) |
 | AI 에이전트 코드 (`agent/`) · `agent.env` | `docker compose up -d --build ops-agent` |
 | Grafana 대시보드 JSON | 30초 내 자동 반영 |
 
@@ -179,5 +229,4 @@ docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertma
 
 ## 이후 작업
 
-- 보고서에 [롤백 승인] / [거절] 버튼과 승인 후 롤백 실행 (#30)
 - 장애 시나리오 시연과 운영 문서 (#31)
