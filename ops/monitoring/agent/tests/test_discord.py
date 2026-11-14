@@ -84,3 +84,42 @@ def test_client_error_is_not_retried():
     with pytest.raises(DiscordError, match="403"):
         asyncio.run(client.send(EMBED))
     assert len(requests) == 1
+
+
+# ── #30 승인 버튼 · 스레드 ────────────────────────────────────────────────
+
+
+def test_send_with_buttons_includes_components():
+    client, requests = client_with([ok("42")])
+    buttons = [{"type": 1, "components": []}]
+    asyncio.run(client.send(EMBED, buttons))
+    assert json.loads(requests[0].content)["components"] == buttons
+
+
+def test_edit_components_patches_message():
+    client, requests = client_with([ok("42")])
+    asyncio.run(client.edit_components("42", []))
+    req = requests[0]
+    assert req.method == "PATCH"
+    assert str(req.url) == "https://discord.com/api/v10/channels/123/messages/42"
+    assert json.loads(req.content) == {"components": []}
+
+
+def test_start_thread_on_message_and_post_into_it():
+    client, requests = client_with([ok("777"), ok("1")])
+    thread = asyncio.run(client.start_thread("42", "롤백 " + "x" * 200))
+    asyncio.run(client.post("@everyone 결과", thread))
+
+    assert thread == "777"
+    assert str(requests[0].url) == "https://discord.com/api/v10/channels/123/messages/42/threads"
+    assert len(json.loads(requests[0].content)["name"]) == 100
+    assert str(requests[1].url) == "https://discord.com/api/v10/channels/777/messages"
+    body = json.loads(requests[1].content)
+    assert body["allowed_mentions"] == {"parse": []}
+
+
+def test_post_without_thread_goes_to_report_channel_and_is_clipped():
+    client, requests = client_with([ok("1")])
+    asyncio.run(client.post("가" * 3000))
+    assert str(requests[0].url) == "https://discord.com/api/v10/channels/123/messages"
+    assert len(json.loads(requests[0].content)["content"]) == 2000

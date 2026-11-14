@@ -70,7 +70,67 @@ def test_healthz(env):
     client = TestClient(create_app(Settings.from_env(env)))
     response = client.get("/healthz")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"status": "ok", "approval_gateway": "disabled"}
+
+
+def test_healthz_shows_gateway_state_without_failing(env):
+    class Gateway:
+        connected = False
+
+    app = create_app(Settings.from_env(env))
+    app.state.gateway = Gateway()
+    response = TestClient(app).get("/healthz")
+    # gateway 가 끊겨도 알림 처리는 되므로 200 을 유지한다
+    assert response.status_code == 200
+    assert response.json()["approval_gateway"] == "disconnected"
+
+
+def test_approval_is_off_without_role(env):
+    settings = Settings.from_env(env)
+    assert not settings.approval_enabled
+    assert settings.runner_token == ""
+
+
+def test_approval_settings_are_read_when_role_is_set(env, tmp_path):
+    (tmp_path / "runner").write_text("r" * 40, encoding="utf-8")
+    (tmp_path / "secret").write_text("k" * 40 + "\n", encoding="utf-8")
+    env |= {
+        "DISCORD_APPROVER_ROLE_ID": "111222333444555666",
+        "RUNNER_TOKEN_FILE": str(tmp_path / "runner"),
+        "ROLLBACK_SECRET_FILE": str(tmp_path / "secret"),
+    }
+    settings = Settings.from_env(env)
+    assert settings.approval_enabled
+    assert settings.runner_token == "r" * 40
+    assert settings.rollback_secret == "k" * 40
+    assert settings.runner_url == "http://snip-ops-runner:8000/mcp"
+    assert "k" * 40 not in repr(settings)
+
+
+def test_approval_settings_report_all_problems(env, tmp_path):
+    (tmp_path / "same").write_text("s" * 40, encoding="utf-8")
+    env |= {
+        "DISCORD_APPROVER_ROLE_ID": "approvers",
+        "RUNNER_TOKEN_FILE": str(tmp_path / "same"),
+        "ROLLBACK_SECRET_FILE": str(tmp_path / "same"),
+    }
+    with pytest.raises(ConfigError) as exc:
+        Settings.from_env(env)
+    message = str(exc.value)
+    assert "DISCORD_APPROVER_ROLE_ID 는 숫자" in message
+    assert "서로 다른 값" in message
+
+
+def test_approval_requires_secret_files(env, tmp_path):
+    env |= {
+        "DISCORD_APPROVER_ROLE_ID": "111",
+        "RUNNER_TOKEN_FILE": str(tmp_path / "missing1"),
+        "ROLLBACK_SECRET_FILE": str(tmp_path / "missing2"),
+    }
+    with pytest.raises(ConfigError) as exc:
+        Settings.from_env(env)
+    assert "RUNNER_TOKEN_FILE" in str(exc.value)
+    assert "ROLLBACK_SECRET_FILE" in str(exc.value)
 
 
 def test_api_docs_are_not_exposed(env):
