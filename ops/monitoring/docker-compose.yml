@@ -154,10 +154,16 @@ services:
     env_file:
       - path: agent.env
         required: false
+    # 롤백 승인(#30)은 agent.env 에 DISCORD_APPROVER_ROLE_ID 가 있을 때만 켜진다.
+    # 켜면 아래 두 비밀 파일이 있어야 시작한다 (없으면 설정 오류를 남기고 멈춘다).
     environment:
       MCP_URL: http://snip-ops-mcp:8000/mcp
       AGENT_TOKEN_FILE: /run/secrets/ops_agent_token
       MCP_TOKEN_FILE: /run/secrets/ops_mcp_token
+      RUNNER_URL: http://snip-ops-runner:8000/mcp
+      RUNNER_TOKEN_FILE: /run/secrets/ops_runner_token
+      ROLLBACK_SECRET_FILE: /run/secrets/ops_rollback_secret
+      AUDIT_LOG_FILE: /data/rollback-audit.jsonl
     volumes:
       # Alertmanager → 에이전트 인증 토큰 (Alertmanager 와 같은 파일)
       - type: bind
@@ -168,8 +174,25 @@ services:
           create_host_path: false
       # 에이전트 → MCP 서버 인증 토큰 (#28 과 같은 파일)
       - ./secrets/ops_mcp_token:/run/secrets/ops_mcp_token:ro
+      # 에이전트 → 롤백 실행 서버 토큰 · 승인 토큰 서명 키 (#30, 실행 서버와 같은 파일)
+      # #30 을 적용하기 전에 먼저 만든다. 없으면 compose 가 에이전트 시작을 거부한다
+      # (create_host_path: false — 파일 대신 빈 폴더가 생기는 것을 막는다).
+      - type: bind
+        source: ./secrets/ops_runner_token
+        target: /run/secrets/ops_runner_token
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/ops_rollback_secret
+        target: /run/secrets/ops_rollback_secret
+        read_only: true
+        bind:
+          create_host_path: false
+      - agent-data:/data                # 롤백 감사 로그 (rollback-audit.jsonl)
     networks:
       - monitoring                      # Alertmanager 가 알림을 보내고, 에이전트가 MCP 서버에 접속한다. 호스트 포트 없음
+      - ops-exec                        # 롤백 실행 서버(#30) 접속. 이 네트워크에는 에이전트와 실행 서버만 있다
     depends_on:
       - ops-mcp
     healthcheck:
@@ -177,6 +200,64 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    restart: unless-stopped
+
+  # ── 롤백 실행 서버 (#30) ─────────────────────────────────────────────────
+  # Discord 에서 사람이 승인한 롤백만 실행한다. 도구는 rollback_deployment 하나, Claude 에게는 제공하지 않는다.
+  # 이 컨테이너만 docker.sock 쓰기 권한과 운영 배포 폴더(~/snip-backend, .env 포함)를 가진다.
+  # docker.sock 은 호스트 root 와 같은 권한이므로: 호스트 포트 없음 · 에이전트만 있는 내부 네트워크 ·
+  # Bearer 토큰 · 서명된 일회용 승인 토큰 · 셸 없이 deployctl.sh 만 실행 으로 범위를 좁힌다.
+  #
+  # ~/snip-monitoring/.env 에 아래 값을 넣는다 (비밀값 아님, README 참고).
+  #   SNIP_DEPLOY_DIR  운영 배포 폴더 절대 경로 (예: /home/<user>/snip-backend)
+  #   OPS_RUNNER_UID / OPS_RUNNER_GID  배포 폴더 소유자 (id -u / id -g). .env · 이력 파일 소유자가 바뀌지 않게
+  #   DOCKER_GID       docker.sock 그룹 (stat -c %g /var/run/docker.sock)
+  # SNIP_DEPLOY_DIR 이 빠지면 마운트할 폴더가 없어 compose 가 이 컨테이너를 만들지 않는다.
+  # UID/GID 가 빠지면 nobody 로 떠서 시작 점검(권한 확인)에서 이유를 남기고 멈춘다. root 로는 돌지 않는다.
+  ops-runner:
+    build:
+      context: ./mcp
+      dockerfile: Dockerfile.runner
+    image: snip-ops-runner:local
+    container_name: snip-ops-runner
+    user: "${OPS_RUNNER_UID:-65534}:${OPS_RUNNER_GID:-65534}"
+    group_add:
+      - "${DOCKER_GID:-65534}"
+    environment:
+      # 운영 compose(프로젝트 snip)가 같은 경로를 보도록 호스트와 같은 절대 경로로 마운트한다
+      DEPLOYCTL: ${SNIP_DEPLOY_DIR:-/snip-deploy-dir-not-set}/deployctl.sh
+      RUNNER_TOKEN_FILE: /run/secrets/ops_runner_token
+      ROLLBACK_SECRET_FILE: /run/secrets/ops_rollback_secret
+      NONCE_FILE: /data/used-approvals.jsonl
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - type: bind
+        source: ${SNIP_DEPLOY_DIR:-/snip-deploy-dir-not-set}
+        target: ${SNIP_DEPLOY_DIR:-/snip-deploy-dir-not-set}
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/ops_runner_token
+        target: /run/secrets/ops_runner_token
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/ops_rollback_secret
+        target: /run/secrets/ops_rollback_secret
+        read_only: true
+        bind:
+          create_host_path: false
+      - runner-data:/data               # 사용한 승인 토큰 기록 (재시작해도 재사용 차단)
+    read_only: true                     # 쓰기는 /data · /tmp · 배포 폴더만
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - ops-exec
     restart: unless-stopped
 
 networks:
@@ -188,6 +269,8 @@ networks:
     external: true
   ops-internal:
     internal: true                      # 외부(인터넷)로 나가지 못하는 내부 전용 네트워크
+  ops-exec:
+    internal: true                      # 에이전트 ↔ 롤백 실행 서버 전용 (#30). 이미지 pull 은 Docker 데몬이 하므로 외부 연결 불필요
 
 volumes:
   # 기존 Grafana(compose 프로젝트 grafana)의 데이터 볼륨을 그대로 이어 쓴다. 사용자·설정이 유지된다.
@@ -198,3 +281,5 @@ volumes:
   alertmanager-data:
   loki-data:
   alloy-data:
+  agent-data:
+  runner-data:

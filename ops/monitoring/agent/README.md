@@ -1,7 +1,7 @@
 # snip-ops-agent — AI 장애 1차 분석 에이전트 (#29)
 
 Alertmanager 알림을 받아 **Claude 가 #28 MCP 도구로 원인을 조사**하고, 결과를 **Discord 봇으로 보고**한다.
-AI 는 원인 추정과 조치 **제안**만 한다. 롤백 실행은 사람이 결정한다(승인 버튼은 #30).
+AI 는 원인 추정과 조치 **제안**만 한다. 롤백은 사람이 Discord 에서 승인한 뒤에만 실행된다(#30, [아래](#롤백-승인-30)).
 
 ```
 Prometheus 알림 ─▶ snip-alertmanager ──Bearer 토큰──▶ snip-ops-agent  POST /alerts
@@ -41,7 +41,7 @@ Alertmanager 는 같은 이름(`alertname`)의 알림을 묶어서 보낸다. �
 
 | 장치 | 내용 |
 | --- | --- |
-| 허용 도구 | Claude 에게는 읽기 전용 도구 4종만 보여 준다 (`mcp_tools.ALLOWED_TOOLS`). MCP 서버에 다른 도구(예: #30 의 `rollback_deployment`)가 생겨도 보이지 않고, 호출도 거부한다 |
+| 허용 도구 | Claude 에게는 읽기 전용 도구 4종만 보여 준다 (`mcp_tools.ALLOWED_TOOLS`). 롤백 도구는 다른 서버(`snip-ops-runner`)에 있고 Claude 와 연결되지 않는다 |
 | 롤백 태그 검증 | 권장 롤백 태그가 `get_deployment_history` 결과에 없으면 지우고 보고서에 "확인되지 않아 제외" 로 표시한다 |
 | 멘션 차단 | Discord 메시지의 모든 멘션을 끈다. AI 답변이나 인용한 로그에 `@everyone` 이 있어도 알림이 가지 않는다 |
 | 인증 | `POST /alerts` 는 `Authorization: Bearer <secrets/ops_agent_token>` 이 필요하다. 호스트 포트는 열지 않는다 |
@@ -63,9 +63,57 @@ Alertmanager 는 같은 이름(`alertname`)의 알림을 묶어서 보낸다. �
 | `secrets/ops_agent_token` | 비밀 파일 | Alertmanager → 에이전트 인증 (32자 이상) |
 | `secrets/ops_mcp_token` | 비밀 파일 | 에이전트 → MCP 서버 인증 (#28 과 같은 파일) |
 | `MCP_URL` | compose | 기본 `http://snip-ops-mcp:8000/mcp` |
+| `DISCORD_APPROVER_ROLE_ID` | `agent.env` (선택) | 롤백 승인 역할 ID. **있을 때만 승인 기능이 켜진다** (#30) |
+| `secrets/ops_runner_token` | 비밀 파일 | 에이전트 → 롤백 실행 서버 인증 (#30, 실행 서버와 같은 파일) |
+| `secrets/ops_rollback_secret` | 비밀 파일 | 승인 토큰 서명 키 (#30, 실행 서버와 같은 파일, 위 토큰과 다른 값) |
+| `RUNNER_URL` · `AUDIT_LOG_FILE` | compose | 기본 `http://snip-ops-runner:8000/mcp` · `/data/rollback-audit.jsonl` |
 
 양식은 [`agent.env.example`](agent.env.example). 값이 빠지면 빠진 항목을 모두 로그에 남기고 시작하지 않는다.
 서버 적용 절차는 [`../README.md`](../README.md#ai-에이전트-추가-29-mcp-서버를-적용한-서버에서-1회).
+
+## 롤백 승인 (#30)
+
+AI 가 `rollback` 을 권장하면 에이전트가 **사람의 승인을 받아** 직접 롤백한다. Claude 는 이 과정에 관여하지 않는다.
+
+```
+분석 결과 action=rollback, 태그는 배포 이력에서 확인된 것만 (#29)
+  └─ 사전 검사: snip-ops-runner 에 dry_run (deployctl.sh rollback --dry-run, 아무것도 바꾸지 않음)
+       ├─ 통과 → 보고에 [롤백 승인] [거절] 버튼 + "롤백 사전 검사: 통과 prod-57 → prod-56"
+       └─ 거부 (마이그레이션 보호 · 이력에 없음 · 실행 서버 접속 실패) → 버튼 없이 이유만 표시
+[롤백 승인] 클릭 ── 지정 역할? ── 10분 안? ── 아직 처리 안 됨? ──▶ 버튼 닫음 "✅ 승인됨 · 이름"
+  └─ 일회용 승인 토큰 발급 (HMAC 서명: 태그 · 승인자 · 만료 10분 · nonce)
+  └─ snip-ops-runner rollback_deployment(태그, 토큰) → 토큰 검사 → deployctl.sh rollback --by 승인자
+  └─ 보고 메시지의 스레드: 시작 → 결과(헬스 체크 포함) → 5분 뒤 5xx 비율 · 컨테이너 상태
+```
+
+| 규칙 | 내용 |
+| --- | --- |
+| 누가 | `DISCORD_APPROVER_ROLE_ID` 역할이 있는 사람만. 다른 사람이 누르면 본인에게만 보이는 거부 답을 주고 감사 로그에 `denied` 로 남긴다 |
+| 언제까지 | 보고 후 **10분**. 지나면 버튼이 "⌛ 승인 시간 만료" 로 닫힌다 (30초마다 확인) |
+| 몇 번 | 승인 · 거절 중 **처음 한 번**만 처리한다. 동시에 눌러도 롤백은 1번. 승인 토큰도 실행 서버가 한 번만 받는다(재시작해도 유지) |
+| 실행 | 에이전트가 실행 서버를 직접 호출한다. Claude 의 도구 목록에는 없고, Claude 가 토큰을 볼 수도 없다 |
+| 결과 | 성공 · 실패(원래 이미지로 복귀) · 거부(마이그레이션 보호 등) · 시간 초과를 스레드에 올린다. 성공이면 5분 뒤 지표를 다시 본다 |
+| 재시작 | 대기 중인 승인은 메모리에만 있다. 에이전트가 재시작되면 버튼을 눌러도 "대기 정보 없음" 으로 답한다 → 서버에서 `deployctl.sh` 로 직접 |
+
+**감사 로그** — `snip-ops-agent` 의 `/data/rollback-audit.jsonl`(볼륨 `agent-data`)과 컨테이너 로그(`audit: {...}`)에 JSON 한 줄씩 남긴다.
+
+| event | 언제 | 주요 필드 |
+| --- | --- | --- |
+| `precheck` | 사전 검사 | `image_tag`, `ok`, `detail` |
+| `approved` / `rejected` | 버튼 결정 | `image_tag`, `user_id`, `user_name`, `message_id`, `alert_names`, `ts` |
+| `denied` | 권한 없는 클릭 | `user_id`, `user_name`, `message_id` |
+| `expired` | 10분 경과 | `image_tag`, `message_id` |
+| `executed` | 실행 결과 | `image_tag`, `from_image_tag`, `result`, `exit_code`, `approved_by` |
+| `post_check` | 5분 후 상태 | `summary` |
+
+롤백 자체는 `~/snip-backend/deploy-history.jsonl` 에도 `{"type":"rollback", "by": 승인자, "reason": ...}` 로 남는다(#27).
+
+```bash
+docker exec snip-ops-agent cat /data/rollback-audit.jsonl | tail -n 20
+docker logs snip-ops-runner 2>&1 | grep audit       # 실행 서버 쪽 기록 (토큰 거부 포함)
+```
+
+⚠️ 롤백은 다음 `deploy` 배포까지만 유지된다. 스레드의 성공 메시지에도 같은 안내가 붙는다 ([ops/scripts/README.md](../../scripts/README.md)).
 
 ## 점검
 
@@ -73,6 +121,7 @@ Alertmanager 는 같은 이름(`alertname`)의 알림을 묶어서 보낸다. �
 docker compose ps ops-agent                     # healthy 인지
 docker logs --tail 50 snip-ops-agent            # 설정 오류 · 분석 결과 · 토큰 사용량
 docker logs snip-ops-agent 2>&1 | grep 'analysis usage'   # 분석별 토큰 사용량
+docker logs snip-ops-agent 2>&1 | grep -E 'gateway|audit'  # 승인 버튼 연결 상태 · 감사 기록
 ```
 
 ## 개발
@@ -87,4 +136,4 @@ docker run --rm -v "$PWD:/src" -w /src python:3.13-slim sh -c \
   `tests/test_flow.py` 가 webhook → 분석 → 보고 전체 흐름을 확인한다.
 - Windows 에서 직접 돌릴 때는 `PYTHONUTF8=1` 을 켠다.
 - 이 테스트는 Jenkins 에서 돌지 않는다 (Jenkins 는 앱 테스트만 실행). 고친 뒤에는 위 명령으로 직접 돌린다.
-- 롤백 승인 버튼과 실행은 #30 에서 추가한다.
+- 승인 흐름은 `tests/test_approval.py` 가 Discord · 실행 서버를 가짜로 바꿔 확인한다 (실제 롤백 없음).
