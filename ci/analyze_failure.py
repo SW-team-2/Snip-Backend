@@ -78,7 +78,8 @@ Build 는 docker build, Test 는 pytest(백엔드) 또는 Playwright E2E(프론�
   의존성 설치 실패는 dependency, Dockerfile·설정 파일 문제는 build_config 다.
 - 테스트가 실패했으면 실패한 테스트 이름, 기대값과 실제값을 cause 에 적는다.
 - evidence 에는 로그 원문을 그대로 최대 3줄 옮긴다. 가려진 값([REDACTED...])은 복원하지 않는다.
-- fix_location 은 파일 경로와 함수·테스트 이름처럼 바로 찾아갈 수 있게 적는다.
+- fix_location 은 반드시 채운다. 파일 경로와 함수·상수·테스트 이름처럼 바로 찾아갈 수 있게 적는다.
+  cause 에 파일 경로를 적었다면 그 경로를 fix_location 에도 적는다.
   모르면 "로그로는 알 수 없음" 이라고 적는다.
 - reproduce 는 개발자가 로컬에서 실행할 명령 한 줄이다.
   예: python -m pytest tests/test_x.py::test_y -q
@@ -86,6 +87,11 @@ Build 는 docker build, Test 는 pytest(백엔드) 또는 Playwright E2E(프론�
 - 답은 한국어로, 주어진 JSON 형식으로만 한다."""
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# fix_location 이 비었을 때 cause · evidence 에서 찾을 파일 경로 (예: app/schemas/link.py)
+_PATH = re.compile(
+    r"(?<![\w/.-])((?:[\w.-]+/)+[\w.-]+\.(?:py|ts|tsx|js|jsx|json|ya?ml|toml|cfg|ini|txt))"
+)
+UNKNOWN_LOCATION = "로그로는 알 수 없음"
 
 # 비밀값으로 보이는 문자열. 로그 파일은 Jenkins 콘솔과 달리 Credentials 마스킹이 적용되지 않는다.
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
@@ -229,9 +235,21 @@ def analyze(
         return result
 
     report["evidence"] = [str(e) for e in report.get("evidence", [])][:3]
+    if not str(report.get("fix_location", "")).strip():
+        report["fix_location"] = guess_location(report)
     result.report = report
     result.ok = True
     return result
+
+
+def guess_location(report: dict[str, Any]) -> str:
+    """Claude 가 fix_location 을 비워 보냈을 때 원인 · 근거에 나온 첫 파일 경로를 쓴다."""
+    texts = [str(report.get("cause", ""))] + [str(e) for e in report.get("evidence", [])]
+    for text in texts:
+        match = _PATH.search(text)
+        if match:
+            return f"{match.group(1)} (원인 설명에서 추출)"
+    return UNKNOWN_LOCATION
 
 
 def make_client(api_key: str) -> Any:

@@ -179,3 +179,27 @@ def test_main_with_missing_log_file_still_exits_zero(tmp_path):
     out = tmp_path / "analysis.json"
     assert af.main([str(tmp_path / "none.log"), "--out", str(out)], client=fake_client("{}")) == 0
     assert "로그 파일" in json.loads(out.read_text(encoding="utf-8"))["error"]
+
+
+@pytest.mark.parametrize(
+    ("cause", "evidence", "expected"),
+    [
+        (
+            "app/schemas/link.py의 CODE_MAX_LENGTH가 16이다",
+            [],
+            "app/schemas/link.py (원인 설명에서 추출)",
+        ),
+        ("원인 불명", ["FAILED tests/test_link_request.py::test_x"], "tests/test_link_request.py"),
+        ("원인 불명", ["no path here"], af.UNKNOWN_LOCATION),
+    ],
+)
+def test_empty_fix_location_is_filled_from_cause(cause, evidence, expected):
+    report = dict(REPORT, fix_location="  ", cause=cause, evidence=evidence)
+    result = af.analyze("log", client=fake_client(json.dumps(report)))
+    assert result.ok is True
+    assert result.report["fix_location"].startswith(expected)
+
+
+def test_given_fix_location_is_kept():
+    result = af.analyze("log", client=fake_client(json.dumps(REPORT)))
+    assert result.report["fix_location"] == REPORT["fix_location"]
