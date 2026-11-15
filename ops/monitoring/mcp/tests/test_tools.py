@@ -1,0 +1,386 @@
+import asyncio
+import json
+import math
+from pathlib import Path
+
+import httpx2
+import pytest
+from mcp import Client
+
+from snip_ops_mcp.backends import DeployHistory, Docker, Loki, Prometheus, summarize
+from snip_ops_mcp.server import build_logql, build_server, compact_log
+
+NS = 1_000_000_000
+
+
+class FakeUpstream:
+    """Docker 프록시 · Loki · Prometheus 를 흉내 낸다. 받은 요청을 기록한다."""
+
+    def __init__(self):
+        self.requests: list[httpx2.Request] = []
+        self.containers: dict[str, dict] = {}
+        self.loki_result: list[dict] = []
+        self.prom_results: dict[str, list[dict]] = {}
+        self.fail: str | None = None
+
+    def handler(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        host = request.url.host
+        if self.fail == host:
+            raise httpx2.ConnectError("connection refused", request=request)
+        if host == "docker":
+            name = request.url.path.split("/")[2]
+            if name not in self.containers:
+                return httpx2.Response(404, json={"message": "No such container"})
+            return httpx2.Response(200, json=self.containers[name])
+        if host == "loki":
+            return httpx2.Response(200, json={"data": {"result": self.loki_result}})
+        if host == "prom":
+            query = request.url.params["query"]
+            for key, result in self.prom_results.items():
+                if key in query:
+                    return httpx2.Response(
+                        200, json={"status": "success", "data": {"result": result}}
+                    )
+            return httpx2.Response(200, json={"status": "success", "data": {"result": []}})
+        return httpx2.Response(500)
+
+
+@pytest.fixture
+def upstream():
+    return FakeUpstream()
+
+
+@pytest.fixture
+def history_file(tmp_path):
+    return tmp_path / "deploy-history.jsonl"
+
+
+@pytest.fixture
+def server(upstream, history_file):
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(upstream.handler))
+    return build_server(
+        Docker(client, "http://docker"),
+        Loki(client, "http://loki"),
+        Prometheus(client, "http://prom"),
+        DeployHistory(history_file),
+    )
+
+
+def call(server, name, args=None):
+    async def run():
+        async with Client(server) as c:
+            return await c.call_tool(name, args or {})
+
+    return asyncio.run(run())
+
+
+def payload(result):
+    assert not result.is_error, result.content[0].text
+    return json.loads(result.content[0].text)
+
+
+def api_container(image="hjkim18/snip-backend:prod-6", **state):
+    return {
+        "Config": {"Image": image},
+        "RestartCount": 2,
+        "State": {
+            "Status": "running",
+            "StartedAt": "2026-11-13T01:00:00Z",
+            "Health": {"Status": "healthy"},
+            "ExitCode": 0,
+            "OOMKilled": False,
+            **state,
+        },
+    }
+
+
+# ── 도구 목록 ─────────────────────────────────────────────────
+
+
+def test_lists_four_read_only_tools(server):
+    async def run():
+        async with Client(server) as c:
+            return (await c.list_tools()).tools
+
+    tools = {t.name: t for t in asyncio.run(run())}
+
+    assert set(tools) == {
+        "get_pod_status",
+        "search_error_logs",
+        "get_deployment_history",
+        "get_service_metrics",
+    }
+    assert all(t.annotations.read_only_hint for t in tools.values())
+    assert tools["search_error_logs"].input_schema["properties"]["minutes"]["maximum"] == 60
+
+
+# ── get_pod_status ────────────────────────────────────────────
+
+
+def test_pod_status_reports_running_and_missing(server, upstream):
+    upstream.containers["snip-api"] = api_container()
+
+    data = payload(call(server, "get_pod_status"))
+
+    api, db = data["containers"]
+    assert api == {
+        "name": "snip-api",
+        "state": "running",
+        "health": "healthy",
+        "restart_count": 2,
+        "started_at": "2026-11-13T01:00:00Z",
+        "image": "hjkim18/snip-backend:prod-6",
+        "image_tag": "prod-6",
+        "exit_code": 0,
+        "oom_killed": False,
+    }
+    assert db == {"name": "snip-db", "state": "missing"}
+
+
+def test_pod_status_only_asks_for_target_containers(server, upstream):
+    call(server, "get_pod_status")
+
+    paths = {r.url.path for r in upstream.requests}
+    assert paths == {"/containers/snip-api/json", "/containers/snip-db/json"}
+    assert all(r.method == "GET" for r in upstream.requests)
+
+
+def test_pod_status_returns_tool_error_when_docker_is_down(server, upstream):
+    upstream.fail = "docker"
+
+    result = call(server, "get_pod_status")
+
+    assert result.is_error
+    assert "Docker 에 연결하지 못했습니다" in result.content[0].text
+
+
+# ── search_error_logs ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("container", "level", "contains", "expected"),
+    [
+        ("snip-api", "error", None, '{container="snip-api", level=~"error|critical"}'),
+        ("snip-api", "warning", None, '{container="snip-api", level=~"warning|error|critical"}'),
+        ("snip-api", "all", "abc", '{container="snip-api"} |= "abc"'),
+        ("snip-api", "all", 'a"b\\c', '{container="snip-api"} |= "a\\"b\\\\c"'),
+        ("snip-db", "error", None, '{container="snip-db"} |~ "(?i)(error|fatal|panic)"'),
+        ("snip-db", "all", None, '{container="snip-db"}'),
+    ],
+)
+def test_build_logql(container, level, contains, expected):
+    assert build_logql(container, level, contains) == expected
+
+
+def test_compact_log_keeps_useful_fields_and_trims():
+    line = json.dumps(
+        {
+            "ts": "ignored",
+            "level": "error",
+            "logger": "app.core.exceptions",
+            "msg": "x" * 900,
+            "request_id": "r1",
+            "route": "/{code}",
+            "status": 500,
+            "exc_type": "OperationalError",
+            "stacktrace": "T" * 2000,
+            "color_message": "drop me",
+        }
+    )
+
+    entry = compact_log(1_763_000_000 * NS, line)
+
+    assert entry["ts"].startswith("2025-11-13T")
+    assert len(entry["msg"]) == 500
+    assert len(entry["stacktrace_tail"]) == 800
+    assert "color_message" not in entry and "stacktrace" not in entry
+    assert entry["exc_type"] == "OperationalError"
+
+
+def test_compact_log_handles_plain_lines():
+    entry = compact_log(0, "INFO:     Uvicorn running on http://0.0.0.0:8000")
+
+    assert entry["line"].startswith("INFO:")
+
+
+def test_search_error_logs_returns_newest_first_with_summary(server, upstream):
+    def log(**kw):
+        return json.dumps({"level": "error", "msg": "boom", **kw})
+
+    upstream.loki_result = [
+        {
+            "stream": {"container": "snip-api"},
+            "values": [
+                [str(100 * NS), log(exc_type="OperationalError", route="/{code}")],
+                [str(300 * NS), log(exc_type="OperationalError", route="/{code}")],
+            ],
+        },
+        {
+            "stream": {"container": "snip-api"},
+            "values": [[str(200 * NS), log(exc_type="KeyError", route="/api/links")]],
+        },
+    ]
+
+    data = payload(call(server, "search_error_logs", {"minutes": 10, "limit": 50}))
+
+    assert [e["exc_type"] for e in data["entries"]] == [
+        "OperationalError",
+        "KeyError",
+        "OperationalError",
+    ]
+    assert data["summary"]["by_exc_type"] == {"OperationalError": 2, "KeyError": 1}
+    assert data["summary"]["by_route"] == {"/{code}": 2, "/api/links": 1}
+    assert "by_status" not in data["summary"]  # 값이 없는 요약은 넣지 않는다
+    assert data["count"] == 3 and data["truncated"] is False
+    req = upstream.requests[-1]
+    assert req.url.params["query"] == '{container="snip-api", level=~"error|critical"}'
+    assert req.url.params["limit"] == "50"
+    span = int(req.url.params["end"]) - int(req.url.params["start"])
+    assert span == 10 * 60 * NS
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        {"minutes": 61},
+        {"limit": 201},
+        {"level": "debug"},
+        {"container": "FastApi-app"},
+        {"contains": "x" * 201},
+    ],
+)
+def test_search_error_logs_rejects_out_of_range_input(server, upstream, args):
+    result = call(server, "search_error_logs", args)
+
+    assert result.is_error
+    assert upstream.requests == []  # Loki 를 부르지 않는다
+
+
+def test_search_error_logs_keeps_one_stacktrace_per_exception_type(server, upstream):
+    def log(exc):
+        return json.dumps({"level": "error", "exc_type": exc, "stacktrace": "Traceback..."})
+
+    upstream.loki_result = [
+        {
+            "stream": {},
+            "values": [[str(3 * NS), log("A")], [str(2 * NS), log("A")], [str(1 * NS), log("B")]],
+        },
+    ]
+
+    data = payload(call(server, "search_error_logs"))
+
+    assert ["stacktrace_tail" in e for e in data["entries"]] == [True, False, True]
+
+
+# ── get_deployment_history ────────────────────────────────────
+
+
+def test_deployment_history_newest_first_skips_broken_lines(server, upstream, history_file):
+    upstream.containers["snip-api"] = api_container()
+    history_file.write_text(
+        '{"type":"deploy","image_tag":"prod-4"}\n'
+        "not json\n"
+        '{"type":"deploy","image_tag":"prod-5"}\n'
+        '{"type":"deploy","image_tag":"prod-6"}\n',
+        encoding="utf-8",
+    )
+
+    data = payload(call(server, "get_deployment_history", {"limit": 2}))
+
+    assert data["current"] == {"image": "hjkim18/snip-backend:prod-6", "image_tag": "prod-6"}
+    assert [e["image_tag"] for e in data["entries"]] == ["prod-6", "prod-5"]
+    assert "note" not in data
+
+
+def test_deployment_history_without_file_explains(server, upstream, history_file):
+    upstream.containers["snip-api"] = api_container()
+
+    data = payload(call(server, "get_deployment_history"))
+
+    assert data["entries"] == []
+    assert "배포 이력 파일이 없습니다" in data["note"]
+
+
+# ── get_service_metrics ───────────────────────────────────────
+
+
+def test_summarize_ignores_nan():
+    assert summarize([math.nan, 0.1, 0.3, math.nan]) == {
+        "current": 0.3,
+        "min": 0.1,
+        "max": 0.3,
+        "avg": 0.2,
+    }
+    assert summarize([math.nan]) == {"current": None, "min": None, "max": None, "avg": None}
+
+
+def test_service_metrics_latency_by_route(server, upstream):
+    upstream.prom_results["snip_http_request_duration_seconds_bucket"] = [
+        {
+            "metric": {"path": "/{code}", "job": "snip-api", "instance": "snip-api:8000"},
+            "values": [[1, "0.05"], [2, "NaN"], [3, "0.4"]],
+        },
+    ]
+
+    data = payload(call(server, "get_service_metrics", {"metric": "latency_p95", "minutes": 180}))
+
+    assert data["unit"] == "seconds"
+    assert data["step_seconds"] == 180  # 180분 / 60개 점
+    assert data["series"] == [
+        {
+            "series": "by_route",
+            "labels": {"path": "/{code}"},
+            "current": 0.4,
+            "min": 0.05,
+            "max": 0.4,
+            "avg": 0.225,
+        }
+    ]
+
+
+def test_service_metrics_db_pool_runs_both_queries(server, upstream):
+    upstream.prom_results["snip_db_pool_connections_in_use"] = [
+        {"metric": {}, "values": [[1, "3"], [2, "15"]]}
+    ]
+    upstream.prom_results["snip_db_pool_connections_max"] = [
+        {"metric": {}, "values": [[1, "15"], [2, "15"]]}
+    ]
+
+    data = payload(call(server, "get_service_metrics", {"metric": "db_pool"}))
+
+    assert all(s["labels"] == {} for s in data["series"])  # __name__ 등은 뺀다
+    assert [(s["series"], s["current"]) for s in data["series"]] == [
+        ("in_use", 15.0),
+        ("max", 15.0),
+    ]
+
+
+def test_service_metrics_rejects_unknown_metric(server, upstream):
+    result = call(server, "get_service_metrics", {"metric": "snip_http_requests_total"})
+
+    assert result.is_error
+    assert upstream.requests == []
+
+
+def test_service_metrics_returns_tool_error_when_prometheus_is_down(server, upstream):
+    upstream.fail = "prom"
+
+    result = call(server, "get_service_metrics", {"metric": "up"})
+
+    assert result.is_error
+    assert "Prometheus 에 연결하지 못했습니다" in result.content[0].text
+
+
+def test_history_tail_reads_real_deployctl_format(tmp_path: Path):
+    # ops/scripts/deployctl.sh 가 쓰는 형식 그대로
+    path = tmp_path / "h.jsonl"
+    path.write_text(
+        '{"ts":"2026-11-13T01:00:00Z","type":"deploy","image":"hjkim18/snip-backend:prod-5",'
+        '"image_tag":"prod-5","commit":"c641f17","build_number":"5","alembic_head":"3d954ef3e0ca"}\n',
+        encoding="utf-8",
+    )
+
+    [entry] = DeployHistory(path).tail(10)
+
+    assert entry["alembic_head"] == "3d954ef3e0ca"

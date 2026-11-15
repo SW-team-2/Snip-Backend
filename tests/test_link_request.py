@@ -135,20 +135,33 @@ def test_non_string_url_422():
 # --- 2. customCode 형식 → 400 INVALID_CODE_FORMAT -----------------------
 
 
-@pytest.mark.parametrize("code", ["abcd", "a" * 16, "AbC-123_x", "____"])
+@pytest.mark.parametrize("code", ["abcd", "a" * 10, "AbC-123_x", "____"])
 def test_valid_custom_code(code):
     assert post(originalUrl=URL, customCode=code).status_code == 200
 
 
-@pytest.mark.parametrize("code", ["abc", "a" * 17, "서강대학교", "my link", "hello!", "a/b/c", ""])
+@pytest.mark.parametrize(
+    "code", ["abc", "a" * 11, "a" * 16, "서강대학교", "my link", "hello!", "a/b/c", ""]
+)
 def test_invalid_custom_code_400(code):
     assert_error(
         post(originalUrl=URL, customCode=code),
         400,
         "INVALID_CODE_FORMAT",
-        "코드는 영문, 숫자, _, - 를 사용해 4~16자로 입력해 주세요.",
+        "코드는 영문, 숫자, _, - 를 사용해 4~10자로 입력해 주세요.",
         "customCode",
     )
+
+
+def test_code_max_length_matches_db_column():
+    """코드 최대 길이가 DB 컬럼보다 길면 검증은 통과하고 저장에서 500 이 난다 (v0.4.1 까지의 버그).
+
+    테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않아 요청 테스트로는 잡히지 않으므로 직접 비교한다.
+    """
+    from app.models import Url
+    from app.schemas.link import CODE_MAX_LENGTH
+
+    assert CODE_MAX_LENGTH == Url.__table__.c.code.type.length
 
 
 # --- 3. 예약어 → 409 CODE_ALREADY_EXISTS ---------------------------------

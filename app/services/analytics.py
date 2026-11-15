@@ -1,7 +1,8 @@
 """분석 대시보드 집계.
 
 집계 기준 (2026-09-23 팀 회의 확정, openapi.yaml v0.2)
-- 전체 클릭 수 / 순 방문자 수 : 이번 주(월 00:00 KST 시작), 증감률은 지난 주 대비
+- 전체 클릭 수 / 순 방문자 수 : 이번 주(월 00:00 KST ~ 지금)
+- 증감률 : 지난주 같은 기간(지난주 월 00:00 ~ 정확히 7일 전 지금) 대비
 - 스파크라인 : 최근 7일 일별. 값이 0인 날도 생략하지 않아 항상 7개
 - 현재 활성 방문자 : 최근 5분 distinct visitor_hash
 - 유입 경로 / 방문 시간대 : 최근 7일 (6일 전 00:00 부터 지금까지, 스파크라인과 같은 7일)
@@ -96,7 +97,7 @@ def week_start(now_local: datetime) -> datetime:
 
 
 def change_rate(current: int, previous: int) -> float:
-    """지난 주 대비 증감률(%). 지난 주가 0이면 비율을 낼 수 없어 100 또는 0 으로 둔다."""
+    """지난주 같은 기간 대비 증감률(%). 지난주가 0이면 비율을 낼 수 없어 100 또는 0 으로 둔다."""
     if previous == 0:
         return 100.0 if current > 0 else 0.0
     return round((current - previous) / previous * 100, 2)
@@ -137,6 +138,9 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
 
     this_week = week_start(now_local)
     since_utc = _to_naive_utc(this_week - timedelta(days=7))
+    # 증감률은 지난주 같은 기간과 비교한다. 진행 중인 이번 주를 끝난 지난주 전체와 비교하면
+    # 월요일 오전엔 거의 항상 -100% 근처가 나온다.
+    last_week_cutoff = now_local - timedelta(days=7)
     # 최근 7일 = 6일 전 00:00 ~ 지금. now - 7일로 자르면 지난주 같은 요일의 클릭이 섞여
     # 요일별 방문 시간대의 오늘 막대가 부풀고, 스파크라인(days)과 범위가 어긋난다.
     days = [(now_local - timedelta(days=i)).date() for i in range(TREND_DAYS - 1, -1, -1)]
@@ -159,7 +163,7 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
             this_clicks += 1
             if visitor:
                 this_visitors.add(visitor)
-        else:
+        elif local < last_week_cutoff:
             last_clicks += 1
             if visitor:
                 last_visitors.add(visitor)

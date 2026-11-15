@@ -1,3 +1,4 @@
 # 서버에서만 만드는 비밀값
 secrets/
 .env
+agent.env

@@ -1,0 +1,35 @@
+# 롤백 실행 서버(snip-ops-runner, #30). 읽기 전용 MCP 서버(Dockerfile)와 같은 코드를 쓰고,
+# deployctl.sh 를 실행하는 데 필요한 docker CLI · compose 플러그인을 더한다.
+# docker:cli 이미지의 docker · compose 바이너리는 정적 링크라 다른 배포판으로 옮겨도 동작한다.
+FROM docker:28.3.3-cli AS docker-cli
+
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    # 실행 사용자(호스트 배포 폴더 소유자 UID)는 /etc/passwd 에 없으므로 홈을 /tmp 로 둔다
+    HOME=/tmp \
+    DOCKER_CONFIG=/tmp/.docker
+
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose \
+     /usr/local/libexec/docker/cli-plugins/docker-compose
+
+# deployctl.sh 가 쓰는 명령이 모두 있는지 빌드 때 확인한다
+RUN for c in bash flock awk sed grep paste seq mktemp tr date; do \
+      command -v "$c" >/dev/null || { echo "missing: $c" >&2; exit 1; }; \
+    done \
+ # 사용한 승인 토큰 기록 폴더. 실행 UID 가 서버마다 달라 sticky 1777 로 둔다 (named volume 이 이 권한을 이어받는다)
+ && mkdir -m 1777 /data
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+COPY snip_ops_mcp ./snip_ops_mcp
+
+# compose 에서 user 를 지정하지 않으면 nobody 로 뜨고, 시작 점검에서 멈춘다 (root 로 돌지 않게)
+USER 65534:65534
+EXPOSE 8000
+CMD ["python", "-m", "snip_ops_mcp.runner_app"]

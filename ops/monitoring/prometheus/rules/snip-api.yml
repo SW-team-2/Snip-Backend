@@ -11,7 +11,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "운영 API 메트릭 수집 실패"
+          title: "운영 API 응답 없음"
+          summary: "운영 API 상태를 1분 넘게 확인하지 못하고 있습니다"
           description: "snip-api:8000/metrics 에 1분 이상 접근할 수 없습니다. 컨테이너 중지·재시작 또는 네트워크 문제일 수 있습니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipapidown
 
@@ -29,7 +30,8 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: "5xx 비율 {{ $value | humanizePercentage }}"
+          title: "운영 API 오류 비율 상승"
+          summary: "운영 API 오류(5xx) 비율이 {{ $value | humanizePercentage }}로 기준 5%를 넘었습니다"
           description: "최근 2분간 5xx 응답 비율이 5% 를 넘었습니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#sniphigh5xxrate
 
@@ -42,7 +44,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "리다이렉트 p95 {{ $value | humanizeDuration }}"
+          title: "단축 URL 리다이렉트 지연"
+          summary: "단축 URL 리다이렉트가 느립니다 (p95 {{ $value | humanizeDuration }}, 기준 300ms)"
           description: "GET /{code} 의 p95 응답 시간이 5분 이상 300ms 를 넘었습니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipredirectlatencyhigh
 
@@ -55,7 +58,8 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "분석 API p95 {{ $value | humanizeDuration }}"
+          title: "통계 API 지연"
+          summary: "통계 API 응답이 느립니다 (p95 {{ $value | humanizeDuration }}, 기준 1초)"
           description: "GET /api/links/{linkId}/analytics 의 p95 응답 시간이 5분 이상 1초를 넘었습니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipanalyticslatencyhigh
 
@@ -66,6 +70,7 @@ groups:
         labels:
           severity: warning
         annotations:
-          summary: "클릭 저장 실패 {{ $value | humanize }}건 (5분)"
+          title: "방문 기록 저장 실패"
+          summary: "방문 기록(클릭)이 저장되지 않고 있습니다 (최근 5분 {{ $value | humanize }}건 실패)"
           description: "리다이렉트는 성공했지만 클릭 이벤트가 DB 에 저장되지 않고 있습니다. 통계가 누락됩니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipclickrecordfailures
