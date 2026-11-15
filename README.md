@@ -250,7 +250,7 @@ GET /{code}
 
 ## 📈 운영 관측 (로그 · 메트릭)
 
-운영 모니터링 스택(Prometheus · Loki · Alloy · Grafana)은 [`ops/monitoring/`](ops/monitoring/README.md) 에 있습니다.
+운영 모니터링 스택(Prometheus · Loki · Alloy · Grafana)은 [`ops/monitoring/`](ops/monitoring/README.md) 에 있습니다. 장애 감지부터 AI 분석 · 롤백 승인까지 전체 구성은 [`ops/README.md`](ops/README.md) 를 봅니다.
 
 ### 로그
 
@@ -298,11 +298,12 @@ Snip-Backend/
 │   ├── services/            # 코드 발급, UA 파싱, 방문자 해시, 집계 로직
 │   └── core/                # 설정, 예외 처리, DB 세션, 로그, 메트릭
 ├── alembic/                 # DB 마이그레이션
-├── ops/
+├── ops/                     # 운영 자동화 (AI 기반 장애 대응). 전체 개요: ops/README.md
 │   ├── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
-│   │   ├── mcp/             # AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종)
-│   │   └── agent/           # AI 장애 1차 분석 에이전트 (알림 → Claude 분석 → Discord 보고)
-│   └── scripts/             # deployctl.sh: 배포 이력 기록 · 롤백
+│   │   ├── mcp/             # AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종) · 롤백 실행 서버
+│   │   └── agent/           # AI 장애 1차 분석 에이전트 (알림 → Claude 분석 → Discord 보고 · 롤백 승인)
+│   ├── scripts/             # deployctl.sh: 배포 이력 기록 · 롤백
+│   └── scenarios/           # 장애 시나리오 3종 (잘못된 배포 · DB 중지 · 부하)
 ├── docs/
 │   └── api/openapi.yaml     # API 명세 원본
 ├── tests/
