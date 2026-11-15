@@ -570,7 +570,7 @@ def test_rollback_report_gets_buttons_after_precheck(parts):
     embed, components = reporter.sent[0]
     assert [b["custom_id"] for b in components[0]["components"]] == [APPROVE, REJECT]
     fields = {f["name"]: f["value"] for f in embed["fields"]}
-    assert "통과" in fields["롤백 사전 검사"]
+    assert "통과" in fields["권장 조치"]
     pending = parts["service"].approvals[MSG]
     assert pending.image_tag == "prod-56" and pending.alert_names == ["SnipHigh5xxRate"]
 
@@ -581,7 +581,7 @@ def test_failed_precheck_reports_reason_without_buttons(parts):
     embed, components = reporter.sent[0]
     assert components is None
     fields = {f["name"]: f["value"] for f in embed["fields"]}
-    assert "마이그레이션 보호" in fields["롤백 사전 검사"]
+    assert "마이그레이션 보호" in fields["권장 조치"]
     assert parts["service"].approvals == {}
 
 
@@ -641,4 +641,4 @@ def test_report_is_sent_even_if_precheck_crashes(parts):
     embed, components = reporter.sent[0]
     assert components is None
     fields = {f["name"]: f["value"] for f in embed["fields"]}
-    assert "내부 오류 (KeyError)" in fields["롤백 사전 검사"]
+    assert "내부 오류 (KeyError)" in fields["권장 조치"]

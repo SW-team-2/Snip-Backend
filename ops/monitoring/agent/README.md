@@ -7,7 +7,7 @@ AI 는 원인 추정과 조치 **제안**만 한다. 롤백은 사람이 Discord
 Prometheus 알림 ─▶ snip-alertmanager ──Bearer 토큰──▶ snip-ops-agent  POST /alerts
                                                         │ 202 즉시 응답, 분석은 백그라운드
                                                         ├──Bearer 토큰──▶ snip-ops-mcp (읽기 전용 도구 4종)
-                                                        ├──────────────▶ Claude API (claude-opus-5-5)
+                                                        ├──────────────▶ Claude API (claude-sonnet-5-5)
                                                         └──봇 토큰─────▶ Discord 채널 (Embed 보고)
 
 에이전트로 전달 실패 ─▶ SnipOpsAgentUnreachable ─▶ snip-alertmanager ─▶ Discord webhook (안전망)
@@ -27,9 +27,34 @@ Alertmanager 는 같은 이름(`alertname`)의 알림을 묶어서 보낸다. �
 - 분석은 한 번에 1건만 한다. 상태(쿨다운 기록)는 메모리에만 두므로 재시작하면 지워진다.
 - 연결 테스트용 알림(예: `SnipTestAlert`)도 분석되므로 Claude 비용이 든다.
 
+## Discord 메시지 형식 (`snip_ops_agent/reports.py`)
+
+에이전트 보고 4종과 Alertmanager 안전망 메시지(`alertmanager.yml` 의 `discord` 템플릿)는 같은 틀을 쓴다.
+
+```
+🔴 운영 API 오류(5xx) 비율이 12.4%로 기준 5%를 넘었습니다        ← 이모지 + 알림 규칙의 summary (한국어 한 문장)
+원인 prod-31 배포(14:02) 이후 POST /api/links 에서 KeyError 가 급증했습니다.
+영향 링크 생성 요청의 약 12% 실패, 리다이렉트 · 통계는 정상
+근거        • prod-31 배포(05:02Z) 3분 뒤부터 5xx 시작 (get_deployment_history)   ← 최대 4줄, 끝에 출처 도구
+권장 조치    🔁 롤백 권장 → `prod-30` / ✅ 사전 검사 통과 …
+조사한 도구  `get_deployment_history` → `search_error_logs` → `get_service_metrics` (3회)
+신뢰도 · 알림(`SnipHigh5xxRate` · critical) · 시작(KST) · 📊 Grafana            ← 모든 메시지 공통
+AI 분석 · 조치는 사람이 결정 · 모델 · 토큰
+[ 롤백 승인 ] [ 거절 ]                                                       ← 조건을 만족할 때만 (#30)
+```
+
+| 종류 | 제목 | 설명 |
+| --- | --- | --- |
+| 분석 | 🔴 critical / 🟠 warning + summary | 원인 · 영향 |
+| 분석 실패 | ⚠️ + summary | 자동 분석 실패와 이유 |
+| 건너뜀 | ⏳ + summary | 다른 분석이 진행 중 |
+| 해결됨 | ✅ 해결됨 · 규칙의 `title` (짧은 이름) | 처음 알림 문장. 공통 정보에 종료 시각이 붙는다 |
+
+제목 문장은 알림 규칙(`prometheus/rules/*.yml`)의 `summary`, 해결됨 제목은 `title` 주석에서 온다. 새 규칙을 만들면 두 주석을 함께 적는다.
+
 ## 분석 (`snip_ops_agent/analysis.py`)
 
-- `claude-opus-5-5`, adaptive thinking, effort `high`. 결론은 JSON 으로 받는다:
+- `claude-sonnet-5-5`, adaptive thinking, effort `medium`. 결론은 JSON 으로 받는다:
   원인 추정 · 근거 · 영향 범위 · 권장 조치(`none` / `observe` / `rollback`) · 롤백 태그 · 신뢰도.
 - 도구 호출은 최대 **15회**. 한도에 닿으면 도구 없이 한 번 더 불러 지금까지 모은 정보로 결론을 내게 한다.
 - 전체 시간 제한 **180초**(`ANALYSIS_TIMEOUT_SECONDS`). 넘기면 "자동 분석 실패" 로 보고한다.
