@@ -1,10 +1,13 @@
 // 브랜치별 배포 대상 (같은 팀 서버에 compose 프로젝트를 나눠서 띄운다)
 //   deploy → 운영(prod): 포트 5001, ~/snip-backend,     compose 프로젝트 snip      (기존 DB 사용)
 //   main   → 개발(dev):  포트 5003, ~/snip-backend-dev, compose 프로젝트 snip-dev  (별도 DB)
+//   demo/* → 시연(demo): Build · Test 까지만 실행 (Push · Deploy 없음). 일부러 실패시키는 시연용이며 main 에 머지하지 않는다.
+// Build · Test 가 실패하면 ci.log 를 Claude API 로 분석해 Discord 로 보고한다 (ci/README.md, #36)
 def TARGETS = [
     'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env'],
     'main'  : [name: 'dev',  port: '5003', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev'],
 ]
+def DEMO_TARGET = [name: 'demo', port: '0', project: 'none', dir: 'none', envCredential: 'none']
 
 pipeline {
     agent any
@@ -28,11 +31,18 @@ pipeline {
         stage('Resolve target') {
             steps {
                 script {
+                    // 이전 빌드의 로그가 섞이지 않게 비운다 (Build · Test 출력은 ci.log 에 모은다)
+                    sh 'rm -f ci.log ci-failure.log ci.passed analysis.json'
+
                     def branch = (env.GIT_BRANCH ?: '').replaceFirst('^origin/', '')
                     def t = TARGETS[branch]
-                    if (t == null) {
-                        error("배포 대상이 아닌 브랜치입니다: '${env.GIT_BRANCH}' (가능: ${TARGETS.keySet()})")
+                    if (t == null && branch.startsWith('demo/')) {
+                        t = DEMO_TARGET
                     }
+                    if (t == null) {
+                        error("배포 대상이 아닌 브랜치입니다: '${env.GIT_BRANCH}' (가능: ${TARGETS.keySet()}, demo/*)")
+                    }
+                    env.CI_BRANCH         = branch
                     env.DEPLOY_ENV        = t.name
                     env.DEPLOY_PORT       = t.port
                     env.DEPLOY_PROJECT    = t.project
@@ -48,10 +58,13 @@ pipeline {
 
         stage('Build') {
             steps {
-                script {
-                    // --pull: 베이스 이미지(python:3.13-slim)의 최신 보안 패치를 항상 반영
-                    docker.build("${IMAGE_NAME}:${env.IMAGE_TAG}", "--pull .")
-                }
+                // --pull: 베이스 이미지(python:3.13-slim)의 최신 보안 패치를 항상 반영
+                // 출력은 ci.log 에도 남긴다. pipefail 이 없으면 docker build 가 실패해도 tee 의 성공 코드로 가려진다.
+                sh '''#!/bin/bash
+set -euo pipefail
+echo "===== [Build] docker build =====" >> ci.log
+docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
+'''
             }
         }
 
@@ -63,15 +76,19 @@ pipeline {
                 // (Jenkins 가 컨테이너일 때 경로가 어긋나는 -v 마운트 대신 docker cp 사용)
                 // 커버리지 결과(coverage.xml)는 SonarQube 가 읽을 수 있게 작업 폴더로 꺼내 온다.
                 // (/app 은 root 소유라 쓰기가 안 되므로 결과 파일은 /tmp 에 만든다)
-                sh '''
+                // 출력은 ci.log 에도 남긴다. 통과하면 ci.passed 를 만들어, 뒤 단계(Push · Deploy) 실패는 AI 분석 대상에서 뺀다.
+                sh '''#!/bin/bash
+                    set -o pipefail
+                    echo "===== [Test] pytest =====" >> ci.log
                     cid=$(docker create -e COVERAGE_FILE=/tmp/.coverage "$IMAGE_NAME:$IMAGE_TAG" \
                           python -m pytest -q -p no:cacheprovider --cov=app --cov-report=xml:/tmp/coverage.xml)
                     trap 'docker rm -f "$cid" >/dev/null' EXIT
                     docker cp tests "$cid":/app/tests
                     docker cp docs "$cid":/app/docs
                     rc=0
-                    docker start -a "$cid" || rc=$?
+                    docker start -a "$cid" 2>&1 | tee -a ci.log || rc=$?
                     docker cp "$cid":/tmp/coverage.xml coverage.xml || echo "coverage.xml 을 가져오지 못했습니다"
+                    if [ "$rc" -eq 0 ]; then touch ci.passed; fi
                     exit $rc
                 '''
             }
@@ -105,7 +122,9 @@ pipeline {
             }
         }
 
+        // 시연 브랜치(demo/*)에서는 Push · Deploy 를 건너뛴다.
         stage('Push') {
+            when { expression { env.DEPLOY_ENV != 'demo' } }
             steps {
                 script {
                     docker.withRegistry('https://index.docker.io/v1/', DOCKERHUB_CREDENTIALS) {
@@ -120,6 +139,7 @@ pipeline {
         }
 
         stage('Deploy') {
+            when { expression { env.DEPLOY_ENV != 'demo' } }
             steps {
                 // .env와 팀 서버 접속 정보는 Jenkins Credentials에서만 관리 (빌드 로그에는 **** 로 마스킹)
                 withCredentials([
@@ -193,6 +213,47 @@ ENDSSH
             sh 'if [ "${DEPLOY_ENV:-}" = prod ]; then docker rmi "${IMAGE_NAME}:latest" 2>/dev/null || true; fi'
             sh 'docker image prune -f || true'
             echo 'Docker Hub 기반 배포 파이프라인 실행 완료.'
+        }
+        // Build · Test 가 실패하면 Claude API 로 원인을 분석해 Discord 로 보고한다 (ci/README.md, #36).
+        // 분석·보고가 실패해도 빌드 결과(실패)는 바뀌지 않는다.
+        failure {
+            script {
+                if (!fileExists('ci.log')) {
+                    echo 'AI 실패 분석 건너뜀: Build 이전 단계에서 실패했습니다.'
+                    return
+                }
+                if (fileExists('ci.passed')) {
+                    echo 'AI 실패 분석 건너뜀: Build · Test 는 통과했고 이후 단계에서 실패했습니다.'
+                    return
+                }
+                try {
+                    withCredentials([
+                        string(credentialsId: 'anthropic-api-key', variable: 'ANTHROPIC_API_KEY'),
+                        string(credentialsId: 'discord-ci-webhook', variable: 'DISCORD_WEBHOOK_URL')
+                    ]) {
+                        // 분석은 별도 python 컨테이너에서 한다 (앱 이미지에는 anthropic 이 없고, Build 가 실패하면 이미지도 없다).
+                        // 키는 -e 로 이름만 넘겨 명령줄에 값이 남지 않게 한다.
+                        sh '''#!/bin/bash
+set -u
+tail -n 200 ci.log > ci-failure.log
+cid=$(docker create \
+  -e ANTHROPIC_API_KEY -e DISCORD_WEBHOOK_URL \
+  -e JOB_NAME -e BUILD_NUMBER -e BUILD_URL -e GIT_COMMIT -e CI_BRANCH \
+  -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PIP_ROOT_USER_ACTION=ignore -e PYTHONUTF8=1 \
+  -w /ci python:3.13-slim \
+  sh -c 'pip install -q -r requirements.txt && python analyze_failure.py ci-failure.log --out analysis.json && python notify.py analysis.json')
+trap 'docker rm -f "$cid" >/dev/null' EXIT
+docker cp ci/. "$cid":/ci
+docker cp ci-failure.log "$cid":/ci/ci-failure.log
+docker start -a "$cid" || echo "AI 실패 분석을 보내지 못했습니다 (빌드 결과에는 영향 없음)"
+docker cp "$cid":/ci/analysis.json analysis.json || true
+'''
+                    }
+                    archiveArtifacts artifacts: 'analysis.json', allowEmptyArchive: true
+                } catch (err) {
+                    echo "AI 실패 분석 단계 오류 (빌드 결과에는 영향 없음): ${err}"
+                }
+            }
         }
     }
 }
