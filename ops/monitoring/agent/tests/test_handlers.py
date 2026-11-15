@@ -76,7 +76,7 @@ def test_analysis_is_reported_and_recorded():
     handle(handler, "analyze")
 
     assert len(discord.embeds) == 1
-    assert discord.embeds[0]["title"].startswith("🚨")
+    assert discord.embeds[0]["title"].startswith("🔴")
     record = handler.records[-1]
     assert record.message_id == "1001"
     assert (record.kind, record.action, record.rollback_tag) == ("analysis", "rollback", "prod-56")

@@ -85,10 +85,10 @@ def test_firing_alert_is_analyzed_and_reported_then_resolved(env, claude):
     assert res.status_code == 202
     assert len(claude.requests) == 2  # 도구 호출 1번 + 결론 1번
     report = discord.embeds[0]
-    assert report["title"] == "🚨 SnipHigh5xxRate"
+    assert report["title"] == "🔴 5xx 비율 5% 초과"  # 심각도 이모지 + 알림 summary
     fields = {f["name"]: f["value"] for f in report["fields"]}
     assert "롤백 권장 → `prod-56`" in fields["권장 조치"]  # 배포 이력에 있는 태그라 유지된다
-    assert "2026-11-13 21:00 KST" in fields["알림"]
+    assert fields["시작"] == "2026-11-13 21:00 KST"
     assert handler.records[-1].rollback_tag == "prod-56"
 
     # 2) Alertmanager 재전송(쿨다운 안) → 다시 분석하지 않는다
@@ -99,8 +99,10 @@ def test_firing_alert_is_analyzed_and_reported_then_resolved(env, claude):
     # 3) 해결 → 분석 없이 보고
     client.post("/alerts", json=webhook("resolved"), headers=AUTH)
     assert len(claude.requests) == 2
-    assert discord.embeds[1]["title"] == "✅ SnipHigh5xxRate"
-    assert "2026-11-13 21:20 KST" in discord.embeds[1]["description"]
+    # title 주석이 없으면 알림 이름을 쓴다
+    assert discord.embeds[1]["title"] == "✅ 해결됨 · SnipHigh5xxRate"
+    resolved_fields = {f["name"]: f["value"] for f in discord.embeds[1]["fields"]}
+    assert resolved_fields["종료"] == "2026-11-13 21:20 KST"
 
 
 def test_failed_analysis_still_reaches_discord(env):

@@ -63,21 +63,30 @@ SYSTEM_PROMPT = """\
 - none: 조치가 필요 없을 때(오탐, 이미 회복 등).
 - rollback 이 아니면 rollback_tag 는 빈 문자열로 둔다. 당신은 조치를 실행하지 않는다.
 
+보고 작성 (Discord 에서 한눈에 읽히도록 짧게)
+- cause: 원인 추정 한 문장 (80자 안팎). 무엇이 언제부터 어디서 문제인지.
+- impact: 영향 범위 한 문장 (어떤 기능 · 사용자가 영향을 받는지).
+- evidence: 가장 중요한 근거 최대 4개. 각 항목은 한 줄(100자 안팎)로, 수치 · 예외 이름 · 시각 ·
+  이미지 태그 같은 구체적인 값을 담고, 끝에 출처 도구 이름을 괄호로 붙인다.
+  예: "prod-31 배포(05:02Z) 3분 뒤부터 5xx 시작 (get_deployment_history)"
+  예: "KeyError 'expires_at' 214건, route /api/links (search_error_logs)"
+  알림 내용 자체를 되풀이하거나 이상이 없다는 확인을 길게 나열하지 않는다.
+
 모든 답변은 한국어로 쓴다. 시각은 도구가 주는 UTC 그대로 쓰되 필요하면 KST(UTC+9)를 함께 적는다.
 """
 
 REPORT_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "cause": {"type": "string", "description": "원인 추정. 한두 문장."},
+        "cause": {"type": "string", "description": "원인 추정. 한 문장."},
         "evidence": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "근거. 도구 결과(로그 · 지표 · 배포 이력)를 인용한 항목들.",
+            "description": "근거 최대 4개. 각 한 줄, 끝에 (출처 도구 이름).",
         },
         "impact": {
             "type": "string",
-            "description": "영향 범위 (어떤 기능 · 사용자가 영향을 받는지).",
+            "description": "영향 범위 한 문장 (어떤 기능 · 사용자가 영향을 받는지).",
         },
         "action": {"type": "string", "enum": ["none", "observe", "rollback"]},
         "rollback_tag": {

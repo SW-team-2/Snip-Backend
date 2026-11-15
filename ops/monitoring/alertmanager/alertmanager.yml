@@ -29,6 +29,20 @@ receivers:
     discord_configs:
       - webhook_url_file: /etc/alertmanager/secrets/discord_webhook_url
         send_resolved: true
+        # AI 에이전트 보고(agent/snip_ops_agent/reports.py)와 같은 틀: 제목은 한국어 한 문장,
+        # 본문은 설명 → 알림 이름 · 심각도 / 시작 · 종료(KST) / 대응 방법. 기본 템플릿은 라벨을 모두 나열해 읽기 어렵다.
+        title: >-
+          {{ if eq .Status "firing" }}🔴 {{ (index .Alerts 0).Annotations.summary }}{{ if gt (len .Alerts) 1 }} (총 {{ len .Alerts }}건){{ end }}{{ else }}✅ 해결됨 · {{ (index .Alerts 0).Annotations.title }}{{ end }}
+        message: |-
+          {{ with index .Alerts 0 -}}
+          {{ .Annotations.description }}
+
+          **알림** `{{ .Labels.alertname }}` · {{ .Labels.severity }}
+          **시작** {{ .StartsAt | tz "Asia/Seoul" | date "2006-01-02 15:04" }} KST{{ if eq .Status "resolved" }}
+          **종료** {{ .EndsAt | tz "Asia/Seoul" | date "2006-01-02 15:04" }} KST{{ end }}
+          📖 [대응 방법]({{ .Annotations.runbook_url }})
+          {{- end }}
+          ⚠️ AI 분석 없이 Alertmanager 가 직접 보낸 알림입니다.
 
 inhibit_rules:
   # API 가 내려가 있으면 그로 인한 지연·에러 알림은 보내지 않는다.
