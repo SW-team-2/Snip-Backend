@@ -7,7 +7,7 @@ AI 는 원인 추정과 조치 **제안**만 한다. 롤백은 사람이 Discord
 Prometheus 알림 ─▶ snip-alertmanager ──Bearer 토큰──▶ snip-ops-agent  POST /alerts
                                                         │ 202 즉시 응답, 분석은 백그라운드
                                                         ├──Bearer 토큰──▶ snip-ops-mcp (읽기 전용 도구 4종)
-                                                        ├──────────────▶ Claude API (claude-opus-5-5)
+                                                        ├──────────────▶ Claude API (claude-sonnet-5-5)
                                                         └──봇 토큰─────▶ Discord 채널 (Embed 보고)
 
 에이전트로 전달 실패 ─▶ SnipOpsAgentUnreachable ─▶ snip-alertmanager ─▶ Discord webhook (안전망)
@@ -29,7 +29,7 @@ Alertmanager 는 같은 이름(`alertname`)의 알림을 묶어서 보낸다. �
 
 ## 분석 (`snip_ops_agent/analysis.py`)
 
-- `claude-opus-5-5`, adaptive thinking, effort `high`. 결론은 JSON 으로 받는다:
+- `claude-sonnet-5-5`, adaptive thinking, effort `medium`. 결론은 JSON 으로 받는다:
   원인 추정 · 근거 · 영향 범위 · 권장 조치(`none` / `observe` / `rollback`) · 롤백 태그 · 신뢰도.
 - 도구 호출은 최대 **15회**. 한도에 닿으면 도구 없이 한 번 더 불러 지금까지 모은 정보로 결론을 내게 한다.
 - 전체 시간 제한 **180초**(`ANALYSIS_TIMEOUT_SECONDS`). 넘기면 "자동 분석 실패" 로 보고한다.

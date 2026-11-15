@@ -3,7 +3,7 @@
   analyze 작업 → MCP 접속 → [Claude 호출 → 도구 실행 → 결과 전달] 반복
               → 최종 답(JSON) → AnalysisResult
 
-- 모델 claude-opus-5-5, adaptive thinking, effort high.
+- 모델 claude-sonnet-5-5, adaptive thinking, effort medium.
 - 도구 호출은 최대 MAX_TOOL_CALLS 회. 한도에 닿으면 도구 없이 한 번 더 불러 지금까지 모은 정보로
   결론을 내게 한다. 전체 시간 제한(기본 3분)을 넘기면 분석 실패.
 - 안전 분류기가 요청을 거절하면 서버가 다른 모델로 자동 재시도한다(fallbacks: "default", 베타).
@@ -31,8 +31,8 @@ from snip_ops_agent.mcp_tools import McpToolbox, McpUnavailable
 
 log = logging.getLogger("snip_ops_agent.analysis")
 
-MODEL = "claude-opus-5-5"
-EFFORT = "high"
+MODEL = "claude-sonnet-5-5"
+EFFORT = "medium"
 MAX_TOOL_CALLS = 15
 MAX_TOKENS = 16_000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"

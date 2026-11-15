@@ -186,9 +186,9 @@ def test_request_parameters():
     claude = FakeClaude([response([report_text(action="observe", rollback_tag="")])])
     analyze(claude)
     req = claude.requests[0]
-    assert req["model"] == "claude-opus-5-5"
+    assert req["model"] == "claude-sonnet-5-5"
     assert req["thinking"] == {"type": "adaptive"}
-    assert req["output_config"]["effort"] == "high"
+    assert req["output_config"]["effort"] == "medium"
     assert req["output_config"]["format"]["type"] == "json_schema"
     assert req["tool_choice"] == {"type": "auto"}
     assert req["fallbacks"] == "default" and req["betas"] == [FALLBACK_BETA]
