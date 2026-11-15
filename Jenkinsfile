@@ -88,7 +88,12 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
                     rc=0
                     docker start -a "$cid" 2>&1 | tee -a ci.log || rc=$?
                     docker cp "$cid":/tmp/coverage.xml coverage.xml || echo "coverage.xml 을 가져오지 못했습니다"
-                    if [ "$rc" -eq 0 ]; then touch ci.passed; fi
+                    if [ "$rc" -eq 0 ]; then
+                        touch ci.passed
+                    else
+                        # 종료 코드와 메모리 부족 여부를 남겨, 테스트 실패와 컨테이너 문제(OOM 등)를 구분할 수 있게 한다
+                        echo "[Test] pytest 컨테이너 종료 코드: $rc, OOMKilled: $(docker inspect -f '{{.State.OOMKilled}}' "$cid" 2>/dev/null || echo unknown)" | tee -a ci.log
+                    fi
                     exit $rc
                 '''
             }
