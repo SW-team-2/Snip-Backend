@@ -236,23 +236,9 @@ ENDSSH
                         string(credentialsId: 'anthropic-api-key', variable: 'ANTHROPIC_API_KEY'),
                         string(credentialsId: 'discord-ci-webhook', variable: 'DISCORD_WEBHOOK_URL')
                     ]) {
-                        // 분석은 별도 python 컨테이너에서 한다 (앱 이미지에는 anthropic 이 없고, Build 가 실패하면 이미지도 없다).
-                        // 키는 -e 로 이름만 넘겨 명령줄에 값이 남지 않게 한다.
-                        sh '''#!/bin/bash
-set -u
-tail -n 200 ci.log > ci-failure.log
-cid=$(docker create \
-  -e ANTHROPIC_API_KEY -e DISCORD_WEBHOOK_URL \
-  -e JOB_NAME -e BUILD_NUMBER -e BUILD_URL -e GIT_COMMIT -e CI_BRANCH \
-  -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PIP_ROOT_USER_ACTION=ignore -e PYTHONUTF8=1 \
-  -w /ci python:3.13-slim \
-  sh -c 'pip install -q -r requirements.txt && python analyze_failure.py ci-failure.log --out analysis.json && python notify.py analysis.json')
-trap 'docker rm -f "$cid" >/dev/null' EXIT
-docker cp ci/. "$cid":/ci
-docker cp ci-failure.log "$cid":/ci/ci-failure.log
-docker start -a "$cid" || echo "AI 실패 분석을 보내지 못했습니다 (빌드 결과에는 영향 없음)"
-docker cp "$cid":/ci/analysis.json analysis.json || true
-'''
+                        // 분석 컨테이너 실행은 ci/run_analysis.sh 가 맡는다.
+                        // 분석·보고가 실패해도 메시지만 남기고, 빌드 결과(실패)는 바꾸지 않는다.
+                        sh 'bash ci/run_analysis.sh ci.log || echo "AI 실패 분석을 보내지 못했습니다 (빌드 결과에는 영향 없음)"'
                     }
                     archiveArtifacts artifacts: 'analysis.json', allowEmptyArchive: true
                 } catch (err) {

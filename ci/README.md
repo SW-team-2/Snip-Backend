@@ -7,15 +7,17 @@ Build · Test 출력 ──tee──> ci.log
         │ 실패
         ▼
 post { failure }
-  tail -n 200 ci.log > ci-failure.log
-  python:3.13-slim 컨테이너에서
-    analyze_failure.py  로그 마지막 200줄 → 비밀값 가림 → Claude API → analysis.json
-    notify.py           analysis.json → Discord webhook (Embed)
+  bash ci/run_analysis.sh ci.log
+    tail -n 200 ci.log > ci-failure.log
+    python:3.13-slim 컨테이너에서
+      analyze_failure.py  로그 마지막 200줄 → 비밀값 가림 → Claude API → analysis.json
+      notify.py           analysis.json → Discord webhook (Embed)
 ```
 
 - Claude API 는 **Build · Test 단계가 실패했을 때만** 호출한다. 성공한 빌드, Build · Test 를 통과한 뒤의
   Push · Deploy 실패, Build 이전(체크아웃 등) 실패에서는 호출하지 않는다.
-- 분석·보고가 실패해도 빌드 결과는 바뀌지 않는다 (두 스크립트 모두 종료 코드 0).
+- 분석·보고가 실패해도 빌드 결과는 바뀌지 않는다. 두 파이썬 스크립트는 종료 코드 0 으로 끝나고,
+  `run_analysis.sh` 가 실패하면(컨테이너 생성 실패 등) Jenkinsfile 이 메시지만 남긴다.
 - Claude 는 원인과 수정 위치를 **제안**만 한다. 수정은 사람이 한다. 테스트 기대값을 바꿔 통과시키는 제안은
   하지 않도록 프롬프트에 적어 두었다.
 - 분석 결과(`analysis.json`)는 Jenkins 빌드 아티팩트로 남는다. 토큰 사용량과 분석 시간은 효과 측정(#38)에 쓴다.
@@ -24,6 +26,7 @@ post { failure }
 
 | 파일 | 내용 |
 |---|---|
+| `run_analysis.sh` | Jenkinsfile 이 부르는 진입점. 로그 마지막 200줄을 잘라 분석 컨테이너에서 아래 두 스크립트를 실행하고 `analysis.json` 을 꺼낸다 |
 | `analyze_failure.py` | 로그 정리(마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON |
 | `notify.py` | JSON → Discord Embed. 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도 |
 | `requirements.txt` | 분석 컨테이너에서 설치하는 패키지 (`anthropic`) |
@@ -58,12 +61,20 @@ docker run --rm -v "$PWD/ci:/ci" -w /ci python:3.13-slim sh -c \
 
 # 저장해 둔 실패 로그로 분석만 해 보기 (API 키 필요, 비용 발생)
 ANTHROPIC_API_KEY=... python ci/analyze_failure.py ci.log --out analysis.json
+
+# Jenkins 와 똑같이 분석 + Discord 보고까지 (레포 루트에서, docker 필요, 비용 발생)
+ANTHROPIC_API_KEY=... DISCORD_WEBHOOK_URL=... bash ci/run_analysis.sh ci.log
 ```
 
 Windows 에서 직접 돌릴 때는 `PYTHONUTF8=1` 을 켠다.
 
 ## 프론트엔드에서 재사용 (Frontend #16)
 
-`analyze_failure.py`, `notify.py`, `requirements.txt` 를 Snip-Frontend 의 `ci/` 로 복사하고, Jenkinsfile 의
-`post { failure }` 블록을 같은 형태로 붙인다. 프론트엔드는 Build 단계에서 `API_URL` 을 쓰므로
-분석 컨테이너에 `-e CI_REDACT_ENV=API_URL -e API_URL` 을 함께 넘긴다.
+`run_analysis.sh`, `analyze_failure.py`, `notify.py`, `requirements.txt` 를 Snip-Frontend 의 `ci/` 로 복사하고,
+Jenkinsfile 의 `post { failure }` 블록을 같은 형태로 붙인다. 프론트엔드는 Build 단계에서 `API_URL` 을 쓰므로
+`run_analysis.sh` 를 부를 때 `CI_REDACT_ENV=API_URL` 을 환경변수로 준다. 스크립트가 `CI_REDACT_ENV` 와
+거기 적힌 변수(`API_URL`)를 분석 컨테이너에 함께 넘겨, 로그에서 그 값을 가린다.
+
+```groovy
+sh 'CI_REDACT_ENV=API_URL bash ci/run_analysis.sh ci.log || echo "AI 실패 분석을 보내지 못했습니다"'
+```
