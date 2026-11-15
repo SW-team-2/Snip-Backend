@@ -145,6 +145,7 @@ cd ~/snip-monitoring
 # 1) Discord 준비 (Discord 에서, 1회)
 #    봇 권한에 Create Public Threads · Send Messages in Threads 가 있는지 확인 (#29 에서 넣었으면 그대로)
 #    승인 역할(예: @snip-oncall)을 만들고 승인할 사람에게 준다 → 서버 설정 → 역할 우클릭 → 역할 ID 복사
+#    (Discord 서버의 모든 멤버에게 허용하려면 역할 대신 서버 ID를 넣는다: 서버 아이콘 우클릭 → 서버 ID 복사. @everyone 역할 ID = 서버 ID)
 #    특권 인텐트(Message Content · Server Members)는 켜지 않아도 된다
 
 # 2) 비밀값 2개 (32자 이상, 서로 다른 값). 에이전트(uid 10003)와 실행 서버가 읽으므로 644. 채팅·레포에 붙이지 않는다.
