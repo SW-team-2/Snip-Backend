@@ -1,0 +1,321 @@
+"""Jenkins 빌드·테스트 실패 로그를 Claude API 로 분석한다 (#36).
+
+사용:
+    python ci/analyze_failure.py ci.log --out analysis.json
+
+- 로그는 마지막 N줄(기본 200줄)만 보낸다. 비밀값으로 보이는 문자열은 보내기 전에 가린다.
+- 결과는 JSON 파일로 남긴다. notify.py 가 이 파일을 읽어 Discord 로 보낸다.
+- 분석에 실패해도 종료 코드는 0 이다. 빌드 결과(실패)는 Jenkins 가 정하고,
+  보고에는 "분석 실패" 를 남긴다.
+
+환경변수
+- ANTHROPIC_API_KEY  (필수) Jenkins Credentials 'anthropic-api-key' 에서 주입
+- CI_ANALYSIS_MODEL  (선택) 기본 claude-sonnet-5-5
+- CI_REDACT_ENV      (선택) 값을 로그에서 가릴 환경변수 이름, 쉼표로 구분 (예: API_URL)
+- JOB_NAME, BUILD_NUMBER, CI_BRANCH, GIT_COMMIT, CI_FAILED_STAGE (선택) 분석 문맥
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_TAIL_LINES = 200
+MAX_LOG_CHARS = 30_000  # 200줄이라도 한 줄이 아주 길 수 있어 글자 수도 제한한다
+MAX_TOKENS = 2_048
+API_TIMEOUT_SECONDS = 90
+
+CATEGORIES = ["code", "test", "dependency", "build_config", "infra", "unknown"]
+CONFIDENCES = ["high", "medium", "low"]
+
+# 구조화 출력(JSON) 형식. notify.py 의 Discord Embed 필드와 1:1 로 대응한다.
+REPORT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "failed_stage",
+        "category",
+        "summary",
+        "cause",
+        "evidence",
+        "fix_location",
+        "reproduce",
+        "confidence",
+    ],
+    "properties": {
+        "failed_stage": {"type": "string", "description": "실패한 단계 (Build, Test 등)"},
+        "category": {"type": "string", "enum": CATEGORIES},
+        "summary": {"type": "string", "description": "한 줄 요약"},
+        "cause": {"type": "string", "description": "추정 원인 (2~4문장)"},
+        "evidence": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "근거가 되는 로그 줄 원문 (최대 3개)",
+        },
+        "fix_location": {"type": "string", "description": "수정할 파일·함수·설정 위치"},
+        "reproduce": {"type": "string", "description": "로컬에서 재현하는 명령"},
+        "confidence": {"type": "string", "enum": CONFIDENCES},
+    },
+}
+
+SYSTEM_PROMPT = """너는 CI 빌드 실패 분석기다.
+Jenkins 파이프라인(Build → Test → SonarQube → Push → Deploy)이 실패했고,
+Build·Test 단계 출력의 마지막 부분을 받는다.
+Build 는 docker build, Test 는 pytest(백엔드) 또는 Playwright E2E(프론트엔드)다.
+
+규칙
+- 로그에 있는 내용만 근거로 판단한다. 로그에 없는 내용은 추측이라고 밝히고 confidence 를 낮춘다.
+- 코드·테스트 문제(code, test)와 인프라 문제(infra)를 구분한다.
+  인프라는 docker 데몬, 네트워크, 디스크, 인증·토큰, 레지스트리 문제다.
+  의존성 설치 실패는 dependency, Dockerfile·설정 파일 문제는 build_config 다.
+- 테스트가 실패했으면 실패한 테스트 이름, 기대값과 실제값을 cause 에 적는다.
+- evidence 에는 로그 원문을 그대로 최대 3줄 옮긴다. 가려진 값([REDACTED...])은 복원하지 않는다.
+- fix_location 은 반드시 채운다. 파일 경로와 함수·상수·테스트 이름처럼 바로 찾아갈 수 있게 적는다.
+  cause 에 파일 경로를 적었다면 그 경로를 fix_location 에도 적는다.
+  모르면 "로그로는 알 수 없음" 이라고 적는다.
+- reproduce 는 개발자가 로컬에서 실행할 명령 한 줄이다.
+  예: python -m pytest tests/test_x.py::test_y -q
+- 테스트의 기대값을 바꿔 통과시키라는 제안은 하지 않는다.
+- 답은 한국어로, 주어진 JSON 형식으로만 한다."""
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# fix_location 이 비었을 때 cause · evidence 에서 찾을 파일 경로 (예: app/schemas/link.py)
+_PATH = re.compile(
+    r"(?<![\w/.-])((?:[\w.-]+/)+[\w.-]+\.(?:py|ts|tsx|js|jsx|json|ya?ml|toml|cfg|ini|txt))"
+)
+UNKNOWN_LOCATION = "로그로는 알 수 없음"
+
+# 비밀값으로 보이는 문자열. 로그 파일은 Jenkins 콘솔과 달리 Credentials 마스킹이 적용되지 않는다.
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"), "[REDACTED_ANTHROPIC_KEY]"),
+    (
+        re.compile(r"https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\S+"),
+        "[REDACTED_DISCORD_WEBHOOK]",
+    ),
+    (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
+    (re.compile(r"(?i)(authorization:\s*(?:bearer|basic|bot)\s+)\S+"), r"\1[REDACTED]"),
+    (
+        re.compile(r"(?i)\b((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)\S+"),
+        r"\1[REDACTED]",
+    ),
+    (re.compile(r"://([^:/\s@]+):([^@\s/]+)@"), r"://\1:[REDACTED]@"),
+]
+DEFAULT_REDACT_ENV = ("ANTHROPIC_API_KEY", "DISCORD_WEBHOOK_URL")
+MIN_SECRET_LENGTH = 6  # 너무 짧은 값까지 가리면 로그가 망가진다
+
+
+@dataclass
+class Usage:
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+@dataclass
+class AnalysisResult:
+    ok: bool
+    report: dict[str, Any] | None = None
+    error: str | None = None
+    model: str | None = None
+    usage: Usage = field(default_factory=Usage)
+    elapsed_seconds: float = 0.0
+    log_lines: int = 0
+    context: dict[str, str] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def tail_lines(text: str, n: int = DEFAULT_TAIL_LINES, max_chars: int = MAX_LOG_CHARS) -> str:
+    """색상 코드를 지우고 마지막 n줄만 남긴다. 그래도 길면 뒤쪽 max_chars 글자만 남긴다."""
+    lines = _ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    while lines and not lines[-1].strip():
+        lines.pop()
+    kept = "\n".join(lines[-n:]) if n > 0 else ""
+    if len(kept) > max_chars:
+        kept = kept[-max_chars:]
+    return kept
+
+
+def redact(text: str, env: dict[str, str] | None = None) -> str:
+    """환경변수에 든 비밀값과 비밀값처럼 보이는 문자열을 가린다."""
+    env = os.environ if env is None else env
+    names = list(DEFAULT_REDACT_ENV)
+    names += [n.strip() for n in env.get("CI_REDACT_ENV", "").split(",") if n.strip()]
+    # 긴 값부터 바꿔야 한 값이 다른 값의 일부일 때도 깨끗이 가려진다
+    values = sorted(
+        {env[n] for n in names if len(env.get(n, "")) >= MIN_SECRET_LENGTH}, key=len, reverse=True
+    )
+    for value in values:
+        text = text.replace(value, "[REDACTED]")
+    for pattern, replacement in _SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def build_context(env: dict[str, str] | None = None) -> dict[str, str]:
+    env = os.environ if env is None else env
+    keys = {
+        "job": "JOB_NAME",
+        "build": "BUILD_NUMBER",
+        "branch": "CI_BRANCH",
+        "commit": "GIT_COMMIT",
+        "failed_stage": "CI_FAILED_STAGE",
+    }
+    return {k: env[v] for k, v in keys.items() if env.get(v)}
+
+
+def build_user_prompt(log: str, context: dict[str, str]) -> str:
+    header = "\n".join(f"- {k}: {v}" for k, v in context.items()) or "- (문맥 정보 없음)"
+    return f"빌드 정보\n{header}\n\n실패 로그 (마지막 부분)\n<log>\n{log}\n</log>"
+
+
+def analyze(
+    log: str,
+    *,
+    client: Any,
+    model: str = DEFAULT_MODEL,
+    context: dict[str, str] | None = None,
+    clock: Any = time.monotonic,
+) -> AnalysisResult:
+    """로그를 분석한다. 어떤 오류가 나도 예외를 밖으로 던지지 않고 ok=False 로 돌려준다."""
+    context = context or {}
+    result = AnalysisResult(
+        ok=False, model=model, log_lines=log.count("\n") + 1 if log else 0, context=context
+    )
+    if not log.strip():
+        result.error = "분석할 로그가 비어 있습니다"
+        return result
+
+    started = clock()
+    try:
+        response = client.messages.create(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": build_user_prompt(log, context)}],
+            output_config={"format": {"type": "json_schema", "schema": REPORT_SCHEMA}},
+        )
+    except Exception as exc:  # 네트워크·인증·요금 한도 등 무엇이든 보고만 하고 넘어간다
+        result.error = f"Claude API 호출 실패: {type(exc).__name__}: {exc}"
+        result.elapsed_seconds = round(clock() - started, 2)
+        return result
+    result.elapsed_seconds = round(clock() - started, 2)
+
+    usage = getattr(response, "usage", None)
+    if usage is not None:
+        result.usage = Usage(
+            input_tokens=getattr(usage, "input_tokens", 0) or 0,
+            output_tokens=getattr(usage, "output_tokens", 0) or 0,
+        )
+    result.model = getattr(response, "model", None) or model
+
+    if getattr(response, "stop_reason", None) == "max_tokens":
+        result.error = "응답이 max_tokens 에서 잘렸습니다"
+        return result
+    text = next((b.text for b in response.content if getattr(b, "type", "") == "text"), None)
+    if text is None:
+        result.error = "Claude 응답에 결과(text)가 없습니다"
+        return result
+    try:
+        report = json.loads(text)
+    except json.JSONDecodeError as exc:
+        result.error = f"결과 형식이 JSON 이 아닙니다: {exc}"
+        return result
+    if not isinstance(report, dict):
+        result.error = "결과 형식이 올바르지 않습니다"
+        return result
+
+    report["evidence"] = [str(e) for e in report.get("evidence", [])][:3]
+    if not str(report.get("fix_location", "")).strip():
+        report["fix_location"] = guess_location(report)
+    result.report = report
+    result.ok = True
+    return result
+
+
+def guess_location(report: dict[str, Any]) -> str:
+    """Claude 가 fix_location 을 비워 보냈을 때 원인 · 근거에 나온 첫 파일 경로를 쓴다."""
+    texts = [str(report.get("cause", ""))] + [str(e) for e in report.get("evidence", [])]
+    for text in texts:
+        match = _PATH.search(text)
+        if match:
+            return f"{match.group(1)} (원인 설명에서 추출)"
+    return UNKNOWN_LOCATION
+
+
+def make_client(api_key: str) -> Any:
+    import anthropic  # Jenkins 의 분석 컨테이너에서만 설치한다 (앱 이미지에는 없음)
+
+    return anthropic.Anthropic(api_key=api_key, timeout=API_TIMEOUT_SECONDS, max_retries=2)
+
+
+def to_markdown(result: AnalysisResult) -> str:
+    """콘솔 출력용 요약."""
+    if not result.ok or not result.report:
+        return f"AI 실패 분석을 하지 못했습니다: {result.error}"
+    r = result.report
+    lines = [
+        f"[{r.get('failed_stage', '?')}] {r.get('summary', '')}",
+        f"분류: {r.get('category')} / 신뢰도: {r.get('confidence')}",
+        f"원인: {r.get('cause', '')}",
+        f"수정 위치: {r.get('fix_location', '')}",
+        f"재현: {r.get('reproduce', '')}",
+    ]
+    lines += [f"근거: {e}" for e in r.get("evidence", [])]
+    lines.append(
+        f"(모델 {result.model}, 입력 {result.usage.input_tokens} / 출력 "
+        f"{result.usage.output_tokens} 토큰, {result.elapsed_seconds}초)"
+    )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None, *, client: Any = None) -> int:
+    parser = argparse.ArgumentParser(description="CI 실패 로그를 Claude API 로 분석한다")
+    parser.add_argument("log_file", help="Build·Test 출력을 모은 로그 파일 (예: ci.log)")
+    parser.add_argument("--out", default="analysis.json", help="분석 결과 JSON 경로")
+    parser.add_argument("--lines", type=int, default=DEFAULT_TAIL_LINES, help="보낼 마지막 줄 수")
+    args = parser.parse_args(argv)
+
+    context = build_context()
+    model = os.environ.get("CI_ANALYSIS_MODEL") or DEFAULT_MODEL
+    try:
+        raw = Path(args.log_file).read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        result = AnalysisResult(ok=False, model=model, context=context)
+        result.error = f"로그 파일을 읽지 못했습니다: {exc}"
+    else:
+        log = redact(tail_lines(raw, args.lines))
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+        if client is None and not api_key:
+            result = AnalysisResult(ok=False, model=model, context=context)
+            result.error = "ANTHROPIC_API_KEY 가 없습니다 (Jenkins Credentials 'anthropic-api-key')"
+        else:
+            result = analyze(
+                log, client=client or make_client(api_key), model=model, context=context
+            )
+
+    Path(args.out).write_text(
+        json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(to_markdown(result))
+    # 토큰 사용량은 #38 효과 측정에 쓴다 (Jenkins 콘솔에서 grep)
+    print(
+        f"analysis usage: ok={result.ok} model={result.model} "
+        f"input_tokens={result.usage.input_tokens} output_tokens={result.usage.output_tokens} "
+        f"elapsed={result.elapsed_seconds}s",
+        file=sys.stderr,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
