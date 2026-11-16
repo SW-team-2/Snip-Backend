@@ -203,3 +203,48 @@ def test_empty_fix_location_is_filled_from_cause(cause, evidence, expected):
 def test_given_fix_location_is_kept():
     result = af.analyze("log", client=fake_client(json.dumps(REPORT)))
     assert result.report["fix_location"] == REPORT["fix_location"]
+
+
+# --- 재현 명령 정리 (#54) ----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # #27 처럼 명령 뒤에 설명이 붙은 경우
+        (
+            "pip install fastapi==0.1210.0 (존재하지 않는 버전이라 설치 실패)",
+            "pip install fastapi==0.1210.0",
+        ),
+        ("docker build -t snip-local . 로 이미지를 다시 만든다", "docker build -t snip-local ."),
+        ("python -m pytest -q  # 전체 테스트", "python -m pytest -q"),
+        # 프롬프트 기호와 백틱, 코드 블록
+        ("$ python -m pytest tests/test_x.py -q", "python -m pytest tests/test_x.py -q"),
+        ("`python -m pytest -q`", "python -m pytest -q"),
+        ("```bash\ndocker build -t snip-local .\n```", "docker build -t snip-local ."),
+        # 여러 줄이면 첫 명령만
+        (
+            "# 의존성 설치\npip install -r requirements.txt\npytest",
+            "pip install -r requirements.txt",
+        ),
+        # 따옴표 안의 한글 · # 은 명령의 일부다
+        ('python -m pytest -k "한글 이름" -q', 'python -m pytest -k "한글 이름" -q'),
+        ("echo 'a # b'", "echo 'a # b'"),
+        ("", ""),
+        (None, ""),
+        ("재현 명령을 알 수 없음", ""),
+    ],
+)
+def test_clean_reproduce(raw, expected):
+    assert af.clean_reproduce(raw) == expected
+
+
+def test_analyze_cleans_reproduce():
+    report = dict(REPORT, reproduce="$ pip install fastapi==0.1210.0 (없는 버전)")
+    result = af.analyze("log", client=fake_client(json.dumps(report)))
+    assert result.report["reproduce"] == "pip install fastapi==0.1210.0"
+
+
+def test_prompt_forbids_ci_image_tags_and_notes():
+    assert "이미지 태그" in af.SYSTEM_PROMPT
+    assert "설명 · 주석" in af.SYSTEM_PROMPT

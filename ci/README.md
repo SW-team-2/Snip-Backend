@@ -27,8 +27,8 @@ post { failure }
 | 파일 | 내용 |
 |---|---|
 | `run_analysis.sh` | Jenkinsfile 이 부르는 진입점. 로그 마지막 200줄을 잘라 분석 컨테이너에서 아래 두 스크립트를 실행하고 `analysis.json` 을 꺼낸다 |
-| `analyze_failure.py` | 로그 정리(마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON |
-| `notify.py` | JSON → Discord Embed. 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도 |
+| `analyze_failure.py` | 로그 정리(마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON. 재현 명령은 복사해 바로 실행할 한 줄로 정리(#54) |
+| `notify.py` | JSON → Discord Embed. 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도. 모델이 쓴 문장의 `_` `*` 같은 서식 문자는 이스케이프(#51), 재현 명령·근거는 코드 블록 |
 | `requirements.txt` | 분석 컨테이너에서 설치하는 패키지 (`anthropic`) |
 | `tests/` | Claude · Discord 를 가짜로 바꾼 단위 테스트 (실제 API 호출 없음, 비용 없음) |
 
