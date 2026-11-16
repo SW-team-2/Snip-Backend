@@ -107,8 +107,17 @@ _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
     (re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "[REDACTED_GITHUB_TOKEN]"),
     (re.compile(r"(?i)(authorization:\s*(?:bearer|basic|bot)\s+)\S+"), r"\1[REDACTED]"),
+    (re.compile(r"\bdckr_pat_[A-Za-z0-9_\-]{20,}"), "[REDACTED_DOCKERHUB_TOKEN]"),
+    (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), "[REDACTED_AWS_KEY]"),
+    # 이름에 password · secret · token · api_key 가 들어간 변수의 값.
+    # POSTGRES_PASSWORD=..., SECRET_KEY=..., MY_API_TOKEN: ... 처럼
+    # 앞뒤에 다른 단어가 붙어도 가린다.
+    # 뒤에는 _로 이어지는 단어만 허용해, max_tokens=1024 같은 값은 그대로 둔다.
     (
-        re.compile(r"(?i)\b((?:password|passwd|secret|token|api[_-]?key)\s*[=:]\s*)\S+"),
+        re.compile(
+            r"(?i)(\w*(?:password|passwd|secret|token|api[_-]?key|hash_salt)(?:_\w+)?"
+            r"[\"']?\s*[=:]\s*)\S+"
+        ),
         r"\1[REDACTED]",
     ),
     (re.compile(r"://([^:/\s@]+):([^@\s/]+)@"), r"://\1:[REDACTED]@"),
@@ -269,6 +278,7 @@ def clean_reproduce(text: Any) -> str:
     - 첫 번째 명령 줄만 남긴다
     - 따옴표 밖의 # 주석과, 따옴표 밖에서 시작하는 한글 설명을 잘라 낸다
       예: "pip install fastapi==0.1210.0 (존재하지 않는 버전)" -> "pip install fastapi==0.1210.0"
+    - 옵션의 값(-k 한글이름)이나 경로 안의 한글(tests/한글.py)은 명령의 일부로 둔다
     """
     for raw in str(text or "").replace("```", "\n").splitlines():
         line = raw.strip().strip("`").strip()
@@ -281,7 +291,9 @@ def clean_reproduce(text: Any) -> str:
 
 def _cut_note(line: str) -> str:
     quote = ""
-    for i, ch in enumerate(line):
+    i = 0
+    while i < len(line):
+        ch = line[i]
         if quote:
             if ch == quote:
                 quote = ""
@@ -290,8 +302,31 @@ def _cut_note(line: str) -> str:
         elif ch == "#" and i > 0 and line[i - 1].isspace():
             return line[:i].rstrip()
         elif "\uac00" <= ch <= "\ud7a3":
-            return line[:i].rstrip(_SPLIT_BEFORE_NOTE + " ")
+            if not _is_argument(line, i):
+                return line[:i].rstrip(_SPLIT_BEFORE_NOTE + " ")
+            # 명령의 인자다. 이 단어 끝까지 건너뛴다.
+            while i + 1 < len(line) and not line[i + 1].isspace():
+                i += 1
+        i += 1
     return line.rstrip()
+
+
+def _is_argument(line: str, i: int) -> bool:
+    """i 위치의 한글이 설명이 아니라 명령의 인자인지 본다.
+
+    - 단어 중간에서 나온 한글: tests/한글.py, --name=값 (단, "(설명" 처럼 괄호 바로 뒤는 설명)
+    - 옵션 바로 다음 단어: -k 한글이름
+    """
+    start = i
+    while start > 0 and not line[start - 1].isspace():
+        start -= 1
+    if start < i:
+        return line[i - 1] not in "([{"
+    words = line[:start].split()
+    if not words:
+        return False
+    prev = words[-1]
+    return prev.startswith("-") and prev.strip("-") != "" and "=" not in prev
 
 
 def make_client(api_key: str) -> Any:

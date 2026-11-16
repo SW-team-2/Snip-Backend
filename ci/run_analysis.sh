@@ -7,6 +7,7 @@
 # 필요한 환경변수
 #   ANTHROPIC_API_KEY, DISCORD_WEBHOOK_URL  Jenkins Credentials (withCredentials 로 주입)
 #   JOB_NAME, BUILD_NUMBER, BUILD_URL, GIT_COMMIT, CI_BRANCH  Jenkins 가 넣어 준다
+#   CI_ANALYSIS_MODEL, CI_FAILED_STAGE (선택)  분석 모델 변경, 실패 단계 문맥. 설정돼 있을 때만 넘어간다
 #   CI_REDACT_ENV (선택)  로그에서 값을 가릴 환경변수 이름, 쉼표로 구분 (예: 프론트엔드 API_URL).
 #                         적은 변수는 분석 컨테이너에 함께 넘긴다.
 #
@@ -25,6 +26,7 @@ tail -n "$TAIL_LINES" "$LOG_FILE" > ci-failure.log || exit 1
 env_args=(
   -e ANTHROPIC_API_KEY -e DISCORD_WEBHOOK_URL
   -e JOB_NAME -e BUILD_NUMBER -e BUILD_URL -e GIT_COMMIT -e CI_BRANCH
+  -e CI_ANALYSIS_MODEL -e CI_FAILED_STAGE
   -e PIP_DISABLE_PIP_VERSION_CHECK=1 -e PIP_ROOT_USER_ACTION=ignore -e PYTHONUTF8=1
 )
 if [ -n "${CI_REDACT_ENV:-}" ]; then
