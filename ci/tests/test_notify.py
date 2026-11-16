@@ -179,7 +179,16 @@ def test_main_reports_failure_but_exits_zero(tmp_path, monkeypatch, capsys):
     [
         ("test_invalid_custom_code_400", r"test\_invalid\_custom\_code\_400"),
         ("Url.__table__", r"Url.\_\_table\_\_"),
-        ("a*b ~~c~~ `d` ||e||", r"a\*b \~\~c\~\~ \`d\` \|\|e\|\|"),
+        ("a*b ~~c~~ ||e||", r"a\*b \~\~c\~\~ \|\|e\|\|"),
+        # 백틱으로 감싼 인라인 코드는 그대로, 그 밖만 이스케이프 (#32 보고)
+        (
+            "Dockerfile 17행 `RUN pip install -r requirements.txt` 단계",
+            "Dockerfile 17행 `RUN pip install -r requirements.txt` 단계",
+        ),
+        ("`Url.__table__` 와 Url.__table__", r"`Url.__table__` 와 Url.\_\_table\_\_"),
+        # 짝이 없는 백틱은 글자로
+        ("a ` b_c", r"a \` b\_c"),
+        ("`a`_`b`", r"`a`\_`b`"),
         ("C:\\path", "C:\\\\path"),
         (
             "> 인용\n# 제목\n- 목록\n중간의 > # - 는 그대로",

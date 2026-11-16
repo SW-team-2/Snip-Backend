@@ -66,15 +66,21 @@ def _cut(text: str, limit: int) -> str:
 
 _MD_INLINE = re.compile(r"([\\*_~`|])")
 _MD_LINE_START = re.compile(r"(?m)^(\s*)(>|#|-\s)")
+_INLINE_CODE = re.compile(r"(`[^`\n]+`)")
 
 
 def escape_md(text: str) -> str:
     """모델이 쓴 문장이 Discord 마크다운으로 해석되지 않게 한다 (#51).
 
     test_invalid_custom_code_400 의 _ 가 기울임으로, Url.__table__ 의 __ 가 밑줄로 바뀌던 문제.
-    코드 블록(재현 명령 · 근거)에는 쓰지 않는다. 블록 안에서는 서식이 적용되지 않는다.
+    모델이 `...` 로 감싼 인라인 코드는 그대로 둔다. 코드 안에서는 서식이 적용되지 않으므로
+    이스케이프하면 오히려 백틱이 글자로 보인다.
+    코드 블록(재현 명령 · 근거)에는 쓰지 않는다.
     """
-    text = _MD_INLINE.sub(r"\\\1", text)
+    parts = _INLINE_CODE.split(text)
+    # split 결과에서 홀수 번째가 인라인 코드다
+    text = "".join(p if i % 2 else _MD_INLINE.sub(r"\\\1", p) for i, p in enumerate(parts))
+    # 인라인 코드는 줄을 넘지 않고 백틱으로 시작하므로 줄 맨 앞 처리와 겹치지 않는다
     return _MD_LINE_START.sub(r"\1\\\2", text)
 
 
