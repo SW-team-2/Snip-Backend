@@ -64,6 +64,26 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+_MD_INLINE = re.compile(r"([\\*_~`|])")
+_MD_LINE_START = re.compile(r"(?m)^(\s*)(>|#|-\s)")
+_INLINE_CODE = re.compile(r"(`[^`\n]+`)")
+
+
+def escape_md(text: str) -> str:
+    """모델이 쓴 문장이 Discord 마크다운으로 해석되지 않게 한다 (#51).
+
+    test_invalid_custom_code_400 의 _ 가 기울임으로, Url.__table__ 의 __ 가 밑줄로 바뀌던 문제.
+    모델이 `...` 로 감싼 인라인 코드는 그대로 둔다. 코드 안에서는 서식이 적용되지 않으므로
+    이스케이프하면 오히려 백틱이 글자로 보인다.
+    코드 블록(재현 명령 · 근거)에는 쓰지 않는다.
+    """
+    parts = _INLINE_CODE.split(text)
+    # split 결과에서 홀수 번째가 인라인 코드다
+    text = "".join(p if i % 2 else _MD_INLINE.sub(r"\\\1", p) for i, p in enumerate(parts))
+    # 인라인 코드는 줄을 넘지 않고 백틱으로 시작하므로 줄 맨 앞 처리와 겹치지 않는다
+    return _MD_LINE_START.sub(r"\1\\\2", text)
+
+
 def _code(text: str, limit: int = FIELD_VALUE_MAX) -> str:
     # 코드 블록 안에서 ``` 가 나오면 블록이 깨지므로 바꿔 둔다
     body = text.replace("```", "'''").strip()
@@ -88,11 +108,13 @@ def build_embed(analysis: dict[str, Any], env: dict[str, str] | None = None) -> 
         embed["color"] = COLOR_FAILURE
         summary = report.get("summary", "")
         cause = report.get("cause", "")
-        embed["description"] = _cut(f"**{summary}**\n\n{cause}", DESCRIPTION_MAX)
+        embed["description"] = _cut(
+            f"**{escape_md(summary)}**\n\n{escape_md(cause)}", DESCRIPTION_MAX
+        )
         fields += [
             {
                 "name": "실패 단계",
-                "value": _cut(report.get("failed_stage") or "-", 100),
+                "value": _cut(escape_md(report.get("failed_stage") or "-"), 100),
                 "inline": True,
             },
             {
@@ -107,7 +129,7 @@ def build_embed(analysis: dict[str, Any], env: dict[str, str] | None = None) -> 
             },
             {
                 "name": "수정 위치",
-                "value": _cut(report.get("fix_location") or "-", FIELD_VALUE_MAX),
+                "value": _cut(escape_md(report.get("fix_location") or "-"), FIELD_VALUE_MAX),
             },
         ]
         if report.get("reproduce"):
@@ -125,7 +147,7 @@ def build_embed(analysis: dict[str, Any], env: dict[str, str] | None = None) -> 
 
     where = " · ".join(x for x in (branch, commit) if x)
     if where:
-        fields.append({"name": "브랜치 · 커밋", "value": _cut(where, 200)})
+        fields.append({"name": "브랜치 · 커밋", "value": _cut(escape_md(where), 200)})
     embed["fields"] = fields
 
     usage = analysis.get("usage") or {}

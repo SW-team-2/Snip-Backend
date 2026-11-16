@@ -169,3 +169,59 @@ def test_main_reports_failure_but_exits_zero(tmp_path, monkeypatch, capsys):
     assert "Discord 보고 실패" in capsys.readouterr().err
     sent = json.loads(opener.requests[0].data)
     assert "분석 결과 파일" in sent["embeds"][0]["description"]
+
+
+# --- Discord 서식 이스케이프 (#51) --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("test_invalid_custom_code_400", r"test\_invalid\_custom\_code\_400"),
+        ("Url.__table__", r"Url.\_\_table\_\_"),
+        ("a*b ~~c~~ ||e||", r"a\*b \~\~c\~\~ \|\|e\|\|"),
+        # 백틱으로 감싼 인라인 코드는 그대로, 그 밖만 이스케이프 (#32 보고)
+        (
+            "Dockerfile 17행 `RUN pip install -r requirements.txt` 단계",
+            "Dockerfile 17행 `RUN pip install -r requirements.txt` 단계",
+        ),
+        ("`Url.__table__` 와 Url.__table__", r"`Url.__table__` 와 Url.\_\_table\_\_"),
+        # 짝이 없는 백틱은 글자로
+        ("a ` b_c", r"a \` b\_c"),
+        ("`a`_`b`", r"`a`\_`b`"),
+        ("C:\\path", "C:\\\\path"),
+        (
+            "> 인용\n# 제목\n- 목록\n중간의 > # - 는 그대로",
+            "\\> 인용\n\\# 제목\n\\- 목록\n중간의 > # - 는 그대로",
+        ),
+        ("한글만 있는 문장", "한글만 있는 문장"),
+    ],
+)
+def test_escape_md(raw, expected):
+    assert notify.escape_md(raw) == expected
+
+
+def test_model_text_is_escaped_but_code_blocks_are_not():
+    report = dict(
+        ANALYSIS["report"],
+        summary="test_invalid_custom_code_400 실패",
+        cause="Url.__table__ 의 길이가 다르다",
+        fix_location="tests/test_link_request.py::test_invalid_custom_code_400",
+        reproduce="python -m pytest tests/test_link_request.py::test_invalid_custom_code_400 -q",
+        evidence=["E  assert Url.__table__.c.code.type.length == 16"],
+    )
+    embed = notify.build_embed(dict(ANALYSIS, report=report), ENV)
+    values = {f["name"]: f["value"] for f in embed["fields"]}
+
+    assert embed["description"].startswith(r"**test\_invalid\_custom\_code\_400 실패**")
+    assert r"Url.\_\_table\_\_" in embed["description"]
+    assert values["수정 위치"] == r"tests/test\_link\_request.py::test\_invalid\_custom\_code\_400"
+    # 코드 블록 안은 서식이 적용되지 않으므로 원문 그대로 둔다 (복사해 실행할 수 있어야 함)
+    assert "test_invalid_custom_code_400 -q" in values["재현 명령"]
+    assert "Url.__table__" in values["근거 (로그)"]
+
+
+def test_branch_with_underscore_is_escaped():
+    embed = notify.build_embed(ANALYSIS, dict(ENV, CI_BRANCH="fix/51_ci"))
+    values = {f["name"]: f["value"] for f in embed["fields"]}
+    assert values["브랜치 · 커밋"] == r"fix/51\_ci · 7de8613"
