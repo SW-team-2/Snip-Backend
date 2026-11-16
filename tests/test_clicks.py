@@ -92,7 +92,7 @@ def test_referrer_host(referer, host):
     assert click_service.referrer_host(referer) == host
 
 
-# 2026-09-28 은 2026년 40주차 월요일.
+# 2026-09-28 은 2026년 40주차 월요일. 시각은 DB 와 같이 시간대 없는 UTC (12:00 UTC = 21:00 KST).
 WHEN = datetime(2026, 9, 28, 12, 0, 0)
 
 
@@ -116,8 +116,9 @@ def test_visitor_hash_differs_by_ip_and_user_agent():
 def test_visitor_hash_rotates_weekly():
     """같은 방문자라도 주가 바뀌면 다른 해시가 된다 (순 방문자는 주차별 집계)."""
     ip, ua = "1.2.3.4", UA["win_chrome"]
-    same_week = datetime(2026, 10, 4, 23, 59, 59)  # 40주차 일요일
-    next_week = datetime(2026, 10, 5, 0, 0, 0)  # 41주차 월요일
+    # 주의 경계는 월요일 00:00 KST = 일요일 15:00 UTC
+    same_week = datetime(2026, 10, 4, 14, 59, 59)  # 40주차 일요일 23:59:59 KST
+    next_week = datetime(2026, 10, 4, 15, 0, 0)  # 41주차 월요일 00:00:00 KST
 
     assert click_service.visitor_hash(ip, ua, same_week) == click_service.visitor_hash(
         ip, ua, WHEN
@@ -129,6 +130,16 @@ def test_visitor_hash_rotates_weekly():
 
 def test_week_salt_uses_iso_week():
     assert click_service.week_salt(datetime(2026, 1, 1)) == "test-salt:2026-W01"
+
+
+def test_week_salt_changes_at_monday_midnight_kst():
+    """월요일 00~09시 KST 방문과 같은 주의 이후 방문이 같은 salt 를 쓴다 (집계 주와 같은 경계)."""
+    monday_0830_kst = datetime(2026, 11, 15, 23, 30, 0)  # UTC 로는 아직 일요일
+    monday_1000_kst = datetime(2026, 11, 16, 1, 0, 0)
+    sunday_2359_kst = datetime(2026, 11, 15, 14, 59, 59)
+
+    assert click_service.week_salt(monday_0830_kst) == click_service.week_salt(monday_1000_kst)
+    assert click_service.week_salt(sunday_2359_kst) != click_service.week_salt(monday_0830_kst)
 
 
 @pytest.fixture
