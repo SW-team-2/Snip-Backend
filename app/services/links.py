@@ -15,6 +15,8 @@ AUTO_CODE_LENGTH = 6
 AUTO_CODE_ALPHABET = string.ascii_letters + string.digits
 # 6자리 62진수(약 568억 개)에서 연속으로 충돌할 확률은 무시할 수준이므로 몇 번만 재시도한다.
 AUTO_CODE_MAX_ATTEMPTS = 5
+# OFFSET 으로 보낼 수 있는 최댓값(bigint). 넘으면 DB 가 오류를 낸다.
+MAX_OFFSET = 2**63 - 1
 
 
 def _code_already_exists() -> AppError:
@@ -124,6 +126,11 @@ def list_links(
     mine = (Url.user_id == user.id, Url.deleted_at.is_(None))
 
     total = db.scalar(select(func.count()).select_from(Url).where(*mine)) or 0
+    # 마지막 페이지 뒤는 빈 목록이다. OFFSET 이 DB 정수 범위를 넘는 page 는 질의하면 500 이 나므로
+    # 질의하지 않고 같은 결과를 돌려준다.
+    offset = (page - 1) * page_size
+    if offset > MAX_OFFSET:
+        return [], total
 
     click_count = (
         select(Click.url_id, func.count(Click.id).label("clicks"))
@@ -142,7 +149,7 @@ def list_links(
         "clicksDesc": func.coalesce(click_count.c.clicks, 0).desc(),
     }.get(sort, Url.created_at.desc())
     # 정렬 값이 같을 때 페이지마다 순서가 흔들리지 않도록 PK 로 한 번 더 정렬한다.
-    stmt = stmt.order_by(order, Url.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    stmt = stmt.order_by(order, Url.id.desc()).offset(offset).limit(page_size)
 
     items = [to_link(url, clicks) for url, clicks in db.execute(stmt).all()]
     return items, total

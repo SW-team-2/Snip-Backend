@@ -165,6 +165,17 @@ def test_page_beyond_last_returns_empty_items_with_total(client, db_session, me)
     assert data["total"] == 1
 
 
+def test_huge_page_returns_empty_items_with_total(client, db_session, me):
+    """OFFSET 이 DB 정수 범위를 넘는 page 도 500 이 아니라 빈 목록이다."""
+    make_url(db_session, me, "only01")
+
+    res = get(client, me, page=99999999999999999999)
+
+    assert res.status_code == 200
+    assert res.json()["data"]["items"] == []
+    assert res.json()["data"]["total"] == 1
+
+
 @pytest.mark.parametrize(("param", "value"), [("page", 0), ("pageSize", 0), ("pageSize", 101)])
 def test_out_of_range_paging_422(client, me, param, value):
     res = get(client, me, **{param: value})
