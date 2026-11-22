@@ -5,7 +5,7 @@
 URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집, 분석 대시보드 API를 제공하며 **DB 모델과 마이그레이션도 이 저장소에서 관리**합니다.
 
 > **Status**
-> v0.2 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위가 확정되었습니다.
+> v0.4.2 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2)을 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
 > 스펙 원본은 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) 이며, 진행 상태는 Notion `스닙 서비스 API` 표에서 추적합니다.
 
 <br>
@@ -37,7 +37,7 @@ URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집
 
 ### 📊 분석 대시보드
 
-- 전체 클릭 수 / 순 방문자 수 (주차별, 지난 주 대비 증감률)
+- 전체 클릭 수 / 순 방문자 수 (주차별, 지난주 같은 기간 대비 증감률)
 - 현재 활성 방문자 (최근 5분)
 - 유입경로 분석 (최근 7일)
 - 방문 시간대 분석 (시간별/일별 토글)
@@ -49,7 +49,7 @@ URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집
 | 기술 | 용도 |
 | --- | --- |
 | FastAPI | API Framework |
-| Python 3.11 | 런타임 |
+| Python 3.13 | 런타임 |
 | Pydantic | 요청/응답 스키마 검증, camelCase 변환 |
 | SQLAlchemy | ORM · DB 모델 |
 | Alembic | DB 마이그레이션 |
@@ -94,6 +94,7 @@ TZ_DISPLAY=Asia/Seoul
 | `SHORT_BASE_URL` | 응답의 `shortUrl` 을 조립할 베이스 주소 |
 | `VISITOR_HASH_SALT` | 방문자 해시 salt. **주 단위로 교체**하며 코드·레포에 넣지 않습니다 |
 | `TZ_DISPLAY` | 집계 기준 시간대. 주 경계와 요일 라벨 계산에 사용 |
+| `CORS_ORIGINS` | API 를 호출할 프론트엔드 주소. 여러 개면 쉼표로 구분. 기본 `http://localhost:3000` |
 | `LOG_FORMAT` | `json`(기본, 운영) 또는 `text`(로컬에서 읽기 쉬운 형식). `docker compose up` 로컬 실행은 `text` |
 | `LOG_LEVEL` | 로그 레벨. 기본 `INFO` |
 | `APP_IMAGE` | 배포 시 Jenkins 가 넣는 이미지 이름. 태그가 `snip_build_info` 메트릭에 실린다. 로컬에서는 비워 둔다 |
@@ -115,26 +116,30 @@ uvicorn app.main:app --reload --port 8000
 참고:
 
 ```bash
-# 테스트
+# 테스트 (앱)
 pytest
 
+# 테스트 (Jenkins 실패 분석 스크립트, ci/ 에서 실행)
+cd ci && pip install -r requirements-dev.txt && python -m pytest -q
+
 # 린트
-ruff check .
+ruff check app tests ci
 ```
 
 <br>
 
 ## 📖 API 명세
 
-전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.2.0)을 기준으로 합니다.
+전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.2)을 기준으로 합니다.
 
-### MVP 엔드포인트 (7개)
+### 엔드포인트 (8개)
 
 | Method | Path | 설명 |
 | --- | --- | --- |
 | `POST` | `/api/users` | 닉네임 등록(201) / 재진입(200) |
 | `POST` | `/api/links` | 단축 링크 생성 |
 | `GET` | `/api/links` | 내 링크 목록 조회 |
+| `DELETE` | `/api/links/{linkId}` | 링크 삭제 (소프트 삭제, 204). 이후 단축 주소로 접속하면 410 안내 페이지 |
 | `GET` | `/api/links/{linkId}/analytics` | 분석 대시보드 일괄 조회 |
 | `GET` | `/{code}` | 단축 코드 리다이렉트 |
 | `GET` | `/healthz` | 헬스 체크 |
@@ -144,7 +149,6 @@ ruff check .
 
 | 항목 | 시점 |
 | --- | --- |
-| `DELETE /api/links/{linkId}` | v0.4 (10/15~10/21) |
 | 국가별 방문 통계 | 판별 방식 확정 후 |
 | OS 분포 · 재방문 지표 | v0.9 이후 |
 | 인증 (현재는 식별만) | v1.0 |
@@ -205,6 +209,8 @@ X-User-Id: 7
 
 **에러 코드** — `INVALID_URL` · `CODE_ALREADY_EXISTS` · `INVALID_CODE_FORMAT` · `LINK_NOT_FOUND` · `LINK_EXPIRED` · `LINK_DELETED` · `USER_REQUIRED` · `VALIDATION_ERROR` · `RATE_LIMITED` · `INTERNAL_ERROR`
 
+`LINK_EXPIRED` · `LINK_DELETED` · `RATE_LIMITED` 는 명세에 자리만 잡아 둔 코드로 **현재 응답하지 않습니다.** 만료·삭제된 링크는 `GET /{code}` 가 410 HTML 안내 페이지로 응답하고, 관리 API 에서는 `LINK_NOT_FOUND`(404) 로 처리합니다.
+
 DB 컬럼은 snake_case를 유지하며, Pydantic `alias_generator=to_camel` 로 응답에서만 변환합니다.
 
 <br>
@@ -215,7 +221,7 @@ DB 컬럼은 snake_case를 유지하며, Pydantic `alias_generator=to_camel` 로
 | --- | --- |
 | 전체 클릭 수 | 이번 주 (월 00:00 KST ~ 현재) |
 | 순 방문자 수 | 이번 주 distinct `visitor_hash` |
-| 증감률 `changeRate` | 지난 주 같은 지표 대비 |
+| 증감률 `changeRate` | 지난주 같은 기간 대비 (지난주 월 00:00 KST ~ 지난주의 지금과 같은 요일 · 시각) |
 | 스파크라인 `trend` | 최근 7일 일별 (항상 7개, 0인 날 포함) |
 | 현재 활성 방문자 | 최근 5분 distinct `visitor_hash` |
 | 유입 경로 | 최근 7일 |
@@ -292,12 +298,15 @@ Snip-Backend/
 │   │   ├── links.py         # /api/links
 │   │   ├── analytics.py     # /api/links/{linkId}/analytics
 │   │   ├── redirect.py      # /{code}
-│   │   └── ops.py           # /healthz, /metrics
-│   ├── models/              # SQLAlchemy 모델 (users / urls / clicks)
+│   │   ├── ops.py           # /healthz, /metrics
+│   │   └── deps.py          # X-User-Id 확인 · 링크 소유자 검사
+│   ├── models.py            # SQLAlchemy 모델 (users / urls / clicks)
 │   ├── schemas/             # Pydantic 요청·응답 스키마
 │   ├── services/            # 코드 발급, UA 파싱, 방문자 해시, 집계 로직
 │   └── core/                # 설정, 예외 처리, DB 세션, 로그, 메트릭
 ├── alembic/                 # DB 마이그레이션
+├── ci/                      # Jenkins 빌드 · 테스트 실패 분석 (Claude API → Discord). 설명: ci/README.md
+├── loadtest/                # k6 부하 테스트. 설명: loadtest/README.md
 ├── ops/                     # 운영 자동화 (AI 기반 장애 대응). 전체 개요: ops/README.md
 │   ├── monitoring/          # 운영 모니터링 스택 (Prometheus · Alertmanager · Loki · Alloy · Grafana)
 │   │   ├── mcp/             # AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종) · 롤백 실행 서버
@@ -307,6 +316,8 @@ Snip-Backend/
 ├── docs/
 │   └── api/openapi.yaml     # API 명세 원본
 ├── tests/
+├── Jenkinsfile              # CI/CD 파이프라인 (main → dev, deploy → 운영)
+├── Dockerfile · docker-compose.yml
 ├── requirements.txt
 └── README.md
 ```

@@ -55,7 +55,7 @@ def get_owned_link(linkId: int, db: DbSession, user: CurrentUser) -> Url:  # noq
     """경로의 linkId 가 가리키는 링크를 가져온다. 내 링크가 아니면 404.
 
     403 을 주면 "그 id 의 링크는 존재한다" 는 사실이 노출되므로, 없는 링크와
-    남의 링크를 구분하지 않는다 (openapi.yaml v0.2 공통 규칙).
+    남의 링크를 구분하지 않는다 (openapi.yaml 공통 규칙).
     """
     url = db.get(Url, linkId) if 0 < linkId <= MAX_DB_ID else None
     if url is None or url.user_id != user.id or url.deleted_at is not None:

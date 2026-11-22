@@ -1,4 +1,4 @@
-"""분석 대시보드 응답 스키마 (v0.2 MVP 지표 5개)."""
+"""분석 대시보드 응답 스키마 (MVP 지표 5개)."""
 
 from datetime import date
 from typing import Literal
