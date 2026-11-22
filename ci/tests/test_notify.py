@@ -195,6 +195,9 @@ def test_main_reports_failure_but_exits_zero(tmp_path, monkeypatch, capsys):
             "\\> 인용\n\\# 제목\n\\- 목록\n중간의 > # - 는 그대로",
         ),
         ("한글만 있는 문장", "한글만 있는 문장"),
+        # 가려진 링크([글자](주소))로 바뀌지 않게 한다
+        ("[여기를 클릭](https://example.com)", "\\[여기를 클릭](https://example.com)"),
+        ('data["items"]', 'data\\["items"]'),
     ],
 )
 def test_escape_md(raw, expected):

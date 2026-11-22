@@ -64,7 +64,8 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-_MD_INLINE = re.compile(r"([\\*_~`|])")
+# [ 를 막으면 [글자](주소) 가 가려진 링크로 바뀌지 않는다
+_MD_INLINE = re.compile(r"([\\*_~`|\[])")
 _MD_LINE_START = re.compile(r"(?m)^(\s*)(>|#|-\s)")
 _INLINE_CODE = re.compile(r"(`[^`\n]+`)")
 

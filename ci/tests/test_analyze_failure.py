@@ -87,6 +87,43 @@ def test_redact_hides_env_values_and_known_secret_patterns():
     assert "max_tokens=1024" in out
 
 
+def test_redact_hides_values_of_secret_looking_names():
+    """이름 앞뒤에 다른 단어가 붙은 변수(POSTGRES_PASSWORD 등)의 값도 가린다."""
+    log = "\n".join(
+        [
+            "POSTGRES_PASSWORD=hunter2secret",
+            "DB_PASSWORD: hunter3secret",
+            "SECRET_KEY=zzzzzzzzzz",
+            "MY_API_TOKEN=tok_123456789",
+            "VISITOR_HASH_SALT=abcdef123456",
+            "'password': 'quoted99'",
+            "docker login dckr_pat_AbCdEfGhIjKlMnOpQrStUv",
+            "aws AKIAIOSFODNN7EXAMPLE",
+            "input_tokens=7161 output_tokens=622",
+            "tests/test_token.py:12: AssertionError",
+            "assert 'test-salt:2026-W40' == 'test-salt:2026-W41'",
+        ]
+    )
+    out = af.redact(log, {})
+    for secret in (
+        "hunter2secret",
+        "hunter3secret",
+        "zzzzzzzzzz",
+        "tok_123456789",
+        "abcdef123456",
+        "quoted99",
+        "dckr_pat_",
+        "AKIAIOSFODNN7EXAMPLE",
+    ):
+        assert secret not in out
+    # 변수 이름은 남아 무엇이 가려졌는지 알 수 있다
+    assert "POSTGRES_PASSWORD=[REDACTED]" in out
+    # 비밀값이 아닌 줄은 그대로
+    assert "input_tokens=7161 output_tokens=622" in out
+    assert "tests/test_token.py:12: AssertionError" in out
+    assert "assert 'test-salt:2026-W40' == 'test-salt:2026-W41'" in out
+
+
 def test_redact_ignores_short_env_values():
     out = af.redact("value a in log", {"ANTHROPIC_API_KEY": "a"})
     assert out == "value a in log"
@@ -230,6 +267,14 @@ def test_given_fix_location_is_kept():
         # 따옴표 안의 한글 · # 은 명령의 일부다
         ('python -m pytest -k "한글 이름" -q', 'python -m pytest -k "한글 이름" -q'),
         ("echo 'a # b'", "echo 'a # b'"),
+        # 옵션의 값 · 경로 안의 한글은 명령의 일부, 그 뒤의 설명만 자른다
+        (
+            "python -m pytest tests/test_x.py -k 한글이름 -q",
+            "python -m pytest tests/test_x.py -k 한글이름 -q",
+        ),
+        ("python -m pytest tests/한글.py 를 실행한다", "python -m pytest tests/한글.py"),
+        ("python -m pytest --name=값 -q", "python -m pytest --name=값 -q"),
+        ("docker build -t snip-local . - 이미지를 다시 만든다", "docker build -t snip-local ."),
         ("", ""),
         (None, ""),
         ("재현 명령을 알 수 없음", ""),
