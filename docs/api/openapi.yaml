@@ -6,7 +6,7 @@ info:
     단축 URL 생성 · 리다이렉트 · 클릭 수집 · 통계 조회 API (2GETHER / Snip)
 
     - Backend: FastAPI (`SW-team-2/Snip-Backend`)
-    - DB 모델 / 마이그레이션: `SW-team-2/Snip-Backend` (`app/models/`, `alembic/`)
+    - DB 모델 / 마이그레이션: `SW-team-2/Snip-Backend` (`app/models.py`, `alembic/`)
     - Frontend: Next.js (`SW-team-2/Snip-Frontend`, `NEXT_PUBLIC_API_URL`)
 
     ## 공통 규칙 (2026-09-23 팀 회의 확정)
@@ -149,7 +149,7 @@ paths:
         '401':
           $ref: '#/components/responses/UserRequired'
         '409':
-          description: 요청한 customCode 가 이미 사용 중
+          description: 요청한 customCode 가 이미 사용 중이거나 예약어(`docs`, `redoc`, `healthz`, `metrics`, 대소문자 무시)
           content:
             application/json:
               schema:
@@ -309,7 +309,7 @@ paths:
                     enum: [ok]
                   version:
                     type: string
-                    example: "0.2.0"
+                    example: "0.4.2"
                   db:
                     type: string
                     enum: [ok, degraded]
@@ -320,7 +320,10 @@ paths:
     get:
       tags: [ops]
       summary: Prometheus 메트릭
-      description: 요청 수 / 응답 시간 / 캐시 적중률 / 집계 지연. v0.6 Prometheus 단계에서 사용.
+      description: |
+        요청 수 · 응답 시간(`snip_http_requests_total`, `snip_http_request_duration_seconds`),
+        분석 집계 시간(`snip_analytics_duration_seconds`), 빌드 정보(`snip_build_info`),
+        처리되지 않은 예외 · 클릭 저장 실패 수, DB 연결 사용량. 전체 목록은 README "운영 관측" 참고.
       operationId: metrics
       responses:
         '200':
@@ -360,6 +363,7 @@ components:
     Page:
       name: page
       in: query
+      description: 1부터 시작. 마지막 페이지 뒤를 요청하면 빈 `items` 를 돌려준다.
       schema:
         type: integer
         minimum: 1
@@ -385,7 +389,7 @@ components:
               code: INVALID_URL
               message: "http 또는 https 로 시작하는 URL 이어야 합니다."
     UserRequired:
-      description: X-User-Id 헤더 없음 또는 알 수 없는 사용자
+      description: X-User-Id 헤더 없음, 정수가 아님, 알 수 없는 사용자(DB 정수 범위 밖의 값 포함)
       content:
         application/json:
           schema:
@@ -395,7 +399,7 @@ components:
               code: USER_REQUIRED
               message: "닉네임을 먼저 등록해 주세요."
     NotFound:
-      description: 존재하지 않거나, **내 소유가 아니거나**, 삭제된 링크
+      description: 존재하지 않거나(DB 정수 범위 밖의 linkId 포함), **내 소유가 아니거나**, 삭제된 링크
       content:
         application/json:
           schema:
@@ -431,6 +435,9 @@ components:
                 INVALID_URL / CODE_ALREADY_EXISTS / INVALID_CODE_FORMAT /
                 LINK_NOT_FOUND / LINK_EXPIRED / LINK_DELETED /
                 USER_REQUIRED / VALIDATION_ERROR / RATE_LIMITED / INTERNAL_ERROR
+
+                `LINK_EXPIRED` · `LINK_DELETED` · `RATE_LIMITED` 는 자리만 잡아 둔 코드로 현재 응답하지 않는다.
+                만료·삭제된 링크는 `GET /{code}` 가 410 HTML 로 응답하고, 관리 API 에서는 `LINK_NOT_FOUND` 로 처리한다.
               example: LINK_NOT_FOUND
             message:
               type: string
@@ -479,7 +486,9 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: 만료 시각(UTC). null 이면 만료 없음.
+          description: |
+            만료 시각. 시간대를 붙여 보낸다(예: `2026-12-01T00:00:00+09:00`). 시간대가 없으면 UTC 로 처리한다.
+            응답은 UTC 로 돌려준다. null 이면 만료 없음.
 
     Link:
       type: object

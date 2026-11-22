@@ -70,7 +70,7 @@ def referrer_host(referer: str | None) -> str | None:
 def week_salt(when: datetime) -> str:
     """주 단위로 교체되는 salt.
 
-    순 방문자를 주차별로 집계하므로(openapi.yaml v0.2) 동일인 판별 범위를 한 주로 제한한다.
+    순 방문자를 주차별로 집계하므로(openapi.yaml 공통 규칙) 동일인 판별 범위를 한 주로 제한한다.
     주가 바뀌면 같은 방문자도 다른 해시가 되어, 지난 주 방문자와 섞이지 않는다.
 
     주의 경계는 집계와 같은 월요일 00:00 KST(표시 시간대)다. when(UTC) 의 ISO 주를 그대로 쓰면
