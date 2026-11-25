@@ -4,13 +4,15 @@ Jenkins 빌드·테스트가 실패하면 로그를 Claude API 로 분석해 Dis
 
 ```
 Build · Test 출력 ──tee──> ci.log
+Test (pytest --junitxml) ──> junit.xml
         │ 실패
         ▼
 post { failure }
   bash ci/run_analysis.sh ci.log
     tail -n 200 ci.log > ci-failure.log
     python:3.13-slim 컨테이너에서
-      analyze_failure.py  로그 마지막 200줄 → 비밀값 가림 → Claude API → analysis.json
+      analyze_failure.py  junit.xml 실패 테스트 + 로그 끝 40줄 (junit.xml 이 없거나 실패가 없으면 로그 마지막 200줄)
+                          → 비밀값 가림 → Claude API → analysis.json
       notify.py           analysis.json → Discord webhook (Embed)
 ```
 
@@ -20,14 +22,28 @@ post { failure }
   `run_analysis.sh` 가 실패하면(컨테이너 생성 실패 등) Jenkinsfile 이 메시지만 남긴다.
 - Claude 는 원인과 수정 위치를 **제안**만 한다. 수정은 사람이 한다. 테스트 기대값을 바꿔 통과시키는 제안은
   하지 않도록 프롬프트에 적어 두었다.
-- 분석 결과(`analysis.json`)는 Jenkins 빌드 아티팩트로 남는다. 토큰 사용량과 분석 시간은 효과 측정(#38)에 쓴다.
+- 분석 결과(`analysis.json`)와 `junit.xml` 은 Jenkins 빌드 아티팩트로 남는다. 토큰 사용량과 분석 시간은 효과 측정(#38)에 쓴다.
+
+## 무엇을 보내는가
+
+로그 마지막 200줄만 보내면 실패 테스트가 많을 때 앞쪽 traceback 이 잘리고, 원인이 로그 앞쪽에 있으면 놓친다.
+그래서 pytest 가 남긴 junit XML 이 있으면 그것을 먼저 쓴다.
+
+- 실패 · 오류 테스트만 골라 이름, 메시지, traceback 끝 60줄(4,000자)을 보낸다. 통과한 테스트는 보내지 않는다.
+- 같은 테스트 함수의 매개변수 실패는 첫 건만 traceback 을 넣고 나머지는 한 줄씩 묶는다.
+  서로 다른 테스트 함수는 최대 10개까지 traceback 을 넣고, 넘으면 이름만 적는다.
+- 로그 끝 40줄(pytest 요약, 종료 코드 · OOMKilled 줄)을 함께 붙인다.
+- junit.xml 이 없거나 실패가 없으면 예전처럼 로그 마지막 200줄을 보낸다.
+  Build 실패, OOM 으로 pytest 가 끝까지 못 돈 경우가 여기에 해당한다.
+- 어떤 방식으로 보냈는지는 `analysis.json` 의 `input_source`(`junit` / `log`)와 콘솔의 `analysis usage: ... source=` 에 남는다.
+- 프론트엔드(Playwright)도 junit 리포터로 같은 형식의 파일을 만들 수 있다. 아직 연결하지 않았고, 연결 전에는 로그 방식으로 동작한다.
 
 ## 파일
 
 | 파일 | 내용 |
 |---|---|
-| `run_analysis.sh` | Jenkinsfile 이 부르는 진입점. 로그 마지막 200줄을 잘라 분석 컨테이너에서 아래 두 스크립트를 실행하고 `analysis.json` 을 꺼낸다 |
-| `analyze_failure.py` | 로그 정리(마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON. 재현 명령은 복사해 바로 실행할 한 줄로 정리(#54) |
+| `run_analysis.sh` | Jenkinsfile 이 부르는 진입점. 로그 마지막 200줄과 `junit.xml`(있으면)을 분석 컨테이너에 넣고 아래 두 스크립트를 실행한 뒤 `analysis.json` 을 꺼낸다 |
+| `analyze_failure.py` | 입력 정리(junit 실패 테스트 또는 로그 마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON. 재현 명령은 복사해 바로 실행할 한 줄로 정리(#54) |
 | `notify.py` | JSON → Discord Embed. 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도. 모델이 쓴 문장의 `_` `*` 같은 서식 문자는 이스케이프(#51), 재현 명령·근거는 코드 블록 |
 | `requirements.txt` | 분석 컨테이너에서 설치하는 패키지 (`anthropic`) |
 | `tests/` | Claude · Discord 를 가짜로 바꾼 단위 테스트 (실제 API 호출 없음, 비용 없음) |

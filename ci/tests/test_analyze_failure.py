@@ -293,3 +293,160 @@ def test_analyze_cleans_reproduce():
 def test_prompt_forbids_ci_image_tags_and_notes():
     assert "이미지 태그" in af.SYSTEM_PROMPT
     assert "설명 · 주석" in af.SYSTEM_PROMPT
+
+
+# ---- junit XML (pytest --junitxml) ----------------------------------------
+
+
+def _junit(cases: str, *, tests=3, failures=1, errors=0, skipped=0) -> str:
+    return (
+        '<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests">'
+        f'<testsuite name="pytest" errors="{errors}" failures="{failures}" '
+        f'skipped="{skipped}" tests="{tests}" time="1.0">{cases}</testsuite></testsuites>'
+    )
+
+
+PASS_CASE = '<testcase classname="tests.test_ok" name="test_ok" time="0.01" />'
+FAIL_CASE = (
+    '<testcase classname="tests.test_link_request" name="test_code_max_length" time="0.02">'
+    '<failure message="assert 16 == 10">'
+    "def test_code_max_length():\n&gt;       assert CODE_MAX_LENGTH == 10\n"
+    "E       assert 16 == 10\n\ntests/test_link_request.py:42: AssertionError"
+    "</failure></testcase>"
+)
+COLLECT_ERROR = (
+    '<testcase classname="" name="tests.test_clicks" time="0.00">'
+    '<error message="collection failure">'
+    "ImportError: cannot import name 'record_click' from 'app.services.clicks'"
+    "</error></testcase>"
+)
+
+
+def test_junit_summary_keeps_only_failed_cases():
+    text = af.junit_summary(_junit(PASS_CASE + FAIL_CASE))
+    assert "전체 3, 실패 1, 오류 0, 건너뜀 0" in text
+    assert "[1] FAILED tests.test_link_request::test_code_max_length" in text
+    assert "E       assert 16 == 10" in text
+    assert "tests/test_link_request.py:42: AssertionError" in text
+    assert "test_ok" not in text
+
+
+def test_junit_summary_reports_collection_error():
+    text = af.junit_summary(_junit(COLLECT_ERROR, tests=0, failures=0, errors=1))
+    assert "[1] ERROR tests.test_clicks" in text
+    assert "cannot import name 'record_click'" in text
+
+
+def test_junit_summary_returns_none_without_failures_or_on_bad_xml():
+    assert af.junit_summary(_junit(PASS_CASE, failures=0)) is None
+    assert af.junit_summary("<testsuites><testsuite") is None
+    assert af.junit_summary("") is None
+
+
+def test_junit_summary_accepts_bare_testsuite_root():
+    xml = f'<testsuite tests="1" failures="1" errors="0" skipped="0">{FAIL_CASE}</testsuite>'
+    assert "전체 1, 실패 1" in af.junit_summary(xml)
+
+
+def test_junit_summary_lists_extra_failures_by_name_only():
+    cases = "".join(
+        f'<testcase classname="tests.t" name="test_{i}"><failure message="m{i}">detail {i}'
+        "</failure></testcase>"
+        for i in range(af.MAX_JUNIT_CASES + 3)
+    )
+    text = af.junit_summary(_junit(cases, tests=13, failures=13))
+    assert f"[{af.MAX_JUNIT_CASES}] FAILED" in text
+    assert f"[{af.MAX_JUNIT_CASES + 1}]" not in text
+    assert "그 밖의 실패 3건 (이름만):" in text
+    assert "- FAILED tests.t::test_12" in text
+    assert "detail 12" not in text
+
+
+def test_junit_summary_keeps_end_of_long_traceback():
+    detail = "\n".join(f"frame {i}" for i in range(200)) + "\nE   assert 1 == 2"
+    case = (
+        f'<testcase classname="tests.t" name="test_x"><failure message="m">{detail}'
+        "</failure></testcase>"
+    )
+    text = af.junit_summary(_junit(case, tests=1))
+    assert "(앞부분 생략)" in text
+    assert "E   assert 1 == 2" in text
+    assert "frame 0\n" not in text
+
+
+def test_build_input_prefers_junit_and_adds_short_log_tail():
+    raw = "\n".join(f"line {i}" for i in range(300))
+    text, source = af.build_input(raw, _junit(FAIL_CASE, tests=1))
+    assert source == "junit"
+    assert text.index("FAILED tests.test_link_request") < text.index("로그 끝부분")
+    assert "line 299" in text and f"line {299 - af.JUNIT_TAIL_LINES}" not in text
+
+
+def test_build_input_falls_back_to_log_tail():
+    raw = "\n".join(f"line {i}" for i in range(300))
+    for junit in (None, "", _junit(PASS_CASE, failures=0), "not xml"):
+        text, source = af.build_input(raw, junit, lines=50)
+        assert source == "log"
+        assert "line 249" not in text and "line 250" in text
+
+
+def test_main_uses_junit_and_redacts_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-junitsecret")
+    log = tmp_path / "ci.log"
+    log.write_text("\n".join(f"line {i}" for i in range(500)) + "\n")
+    junit = tmp_path / "junit.xml"
+    secret_case = FAIL_CASE.replace(
+        "assert 16 == 10\n\n", "assert 16 == 10\nkey sk-ant-api03-junitsecret\n\n"
+    )
+    junit.write_text(_junit(secret_case, tests=1), encoding="utf-8")
+    out = tmp_path / "analysis.json"
+    client = fake_client(json.dumps(REPORT))
+
+    assert af.main([str(log), "--junit", str(junit), "--out", str(out)], client=client) == 0
+
+    sent = client.messages.calls[0]["messages"][0]["content"]
+    assert "pytest junit XML" in sent
+    assert "FAILED tests.test_link_request::test_code_max_length" in sent
+    assert "junitsecret" not in sent
+    assert "line 400" not in sent and "line 499" in sent
+    assert json.loads(out.read_text(encoding="utf-8"))["input_source"] == "junit"
+
+
+def test_main_with_missing_junit_file_uses_log(tmp_path):
+    log = tmp_path / "ci.log"
+    log.write_text("\n".join(f"line {i}" for i in range(500)) + "\n")
+    out = tmp_path / "analysis.json"
+    client = fake_client(json.dumps(REPORT))
+
+    args = [str(log), "--junit", str(tmp_path / "none.xml"), "--out", str(out)]
+    assert af.main(args, client=client) == 0
+
+    sent = client.messages.calls[0]["messages"][0]["content"]
+    assert "실패 로그 (마지막 부분)" in sent and "line 300" in sent
+    assert json.loads(out.read_text(encoding="utf-8"))["input_source"] == "log"
+
+
+def test_junit_summary_groups_parametrized_failures():
+    many = "".join(
+        f'<testcase classname="tests.t" name="test_many[{i}]">'
+        f'<failure message="assert {i} == 100">trace {i}\nE assert {i} == 100</failure></testcase>'
+        for i in range(12)
+    )
+    text = af.junit_summary(_junit(many + FAIL_CASE, tests=13, failures=13))
+    assert "[1] FAILED tests.t::test_many[0]" in text
+    assert "같은 테스트 함수의 다른 실패 11건:" in text
+    assert "- FAILED tests.t::test_many[1]: assert 1 == 100" in text
+    assert "- 그 밖에 6건" in text
+    assert "trace 5" not in text
+    # 매개변수화 실패에 밀리지 않고 다른 원인도 traceback 까지 들어간다
+    assert "[2] FAILED tests.test_link_request::test_code_max_length" in text
+    assert "tests/test_link_request.py:42: AssertionError" in text
+
+
+def test_junit_summary_shows_message_only_when_not_in_detail():
+    case = (
+        '<testcase classname="tests.t" name="test_x">'
+        '<error message="fixture db failed">Traceback ...\nOperationalError</error></testcase>'
+    )
+    text = af.junit_summary(_junit(case, tests=1, failures=0, errors=1))
+    assert "메시지: fixture db failed" in text

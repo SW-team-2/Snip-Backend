@@ -1,9 +1,13 @@
 """Jenkins 빌드·테스트 실패 로그를 Claude API 로 분석한다 (#36).
 
 사용:
-    python ci/analyze_failure.py ci.log --out analysis.json
+    python ci/analyze_failure.py ci.log --junit junit.xml --out analysis.json
 
-- 로그는 마지막 N줄(기본 200줄)만 보낸다. 비밀값으로 보이는 문자열은 보내기 전에 가린다.
+- pytest 의 junit XML 이 있고 실패·오류가 들어 있으면, 실패한 테스트마다 이름·메시지·traceback 을
+  골라 보내고 로그는 끝 40줄만 붙인다. 실패 테스트가 많아도 앞쪽 원인이 잘리지 않는다.
+- junit XML 이 없거나 실패가 없으면(Build 실패, OOM 으로 pytest 가 죽은 경우 등)
+  로그 마지막 N줄(기본 200줄)을 보낸다.
+- 보내기 전에 비밀값으로 보이는 문자열을 가린다.
 - 결과는 JSON 파일로 남긴다. notify.py 가 이 파일을 읽어 Discord 로 보낸다.
 - 분석에 실패해도 종료 코드는 0 이다. 빌드 결과(실패)는 Jenkins 가 정하고,
   보고에는 "분석 실패" 를 남긴다.
@@ -23,6 +27,7 @@ import os
 import re
 import sys
 import time
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -30,6 +35,12 @@ from typing import Any
 DEFAULT_MODEL = "claude-sonnet-5-5"
 DEFAULT_TAIL_LINES = 200
 MAX_LOG_CHARS = 30_000  # 200줄이라도 한 줄이 아주 길 수 있어 글자 수도 제한한다
+# junit XML 을 쓸 때의 한도. 실패 테스트마다 traceback 끝부분만 남긴다
+# (pytest 는 assert 줄과 파일:줄 번호를 traceback 끝에 찍는다).
+JUNIT_TAIL_LINES = 40  # 함께 붙이는 로그 끝부분 (pytest 요약, 종료 코드·OOM 줄)
+MAX_JUNIT_CASES = 10  # 넘는 실패는 이름만 나열한다
+MAX_CASE_LINES = 60
+MAX_CASE_CHARS = 4_000
 MAX_TOKENS = 2_048
 API_TIMEOUT_SECONDS = 90
 
@@ -69,6 +80,8 @@ REPORT_SCHEMA: dict[str, Any] = {
 SYSTEM_PROMPT = """너는 CI 빌드 실패 분석기다.
 Jenkins 파이프라인(Build → Test → SonarQube → Push → Deploy)이 실패했고,
 Build·Test 단계 출력의 마지막 부분을 받는다.
+pytest 결과(junit XML)가 있으면 실패한 테스트마다 이름·메시지·traceback 을 정리한 내용과
+로그 끝부분을 함께 받는다. 이때는 실패 테스트별 메시지·traceback 을 가장 중요한 근거로 쓴다.
 Build 는 docker build, Test 는 pytest(백엔드) 또는 Playwright E2E(프론트엔드)다.
 
 규칙
@@ -141,6 +154,7 @@ class AnalysisResult:
     usage: Usage = field(default_factory=Usage)
     elapsed_seconds: float = 0.0
     log_lines: int = 0
+    input_source: str = "log"  # "junit": junit XML + 로그 끝부분, "log": 로그 마지막 N줄
     context: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -156,6 +170,98 @@ def tail_lines(text: str, n: int = DEFAULT_TAIL_LINES, max_chars: int = MAX_LOG_
     if len(kept) > max_chars:
         kept = kept[-max_chars:]
     return kept
+
+
+def _clip_case(text: str) -> str:
+    lines = text.strip("\n").split("\n")
+    kept = "\n".join(lines[-MAX_CASE_LINES:])
+    if len(kept) > MAX_CASE_CHARS:
+        kept = kept[-MAX_CASE_CHARS:]
+    if len(lines) > MAX_CASE_LINES or len(kept) < len("\n".join(lines)):
+        kept = "(앞부분 생략)\n" + kept
+    return kept
+
+
+def junit_summary(xml_text: str) -> str | None:
+    """pytest junit XML 에서 실패·오류 테스트만 골라 글로 정리한다.
+
+    읽을 수 없거나 실패·오류가 하나도 없으면 None 을 돌려준다 (호출한 쪽이 로그 방식으로 돌아간다).
+    입력은 같은 빌드의 pytest 가 만든 파일이고, ElementTree 는 외부 엔티티를 불러오지 않는다.
+    """
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return None
+
+    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
+    totals = {k: 0 for k in ("tests", "failures", "errors", "skipped")}
+    for suite in suites:
+        for key in totals:
+            try:
+                totals[key] += int(suite.get(key, 0))
+            except ValueError:
+                pass
+
+    # 같은 테스트 함수(매개변수만 다른 경우)의 실패는 묶는다.
+    # 묶지 않으면 매개변수화 테스트 하나가 MAX_JUNIT_CASES 칸을 다 차지해 다른 원인이 밀려난다.
+    groups: dict[tuple[str, str], list[tuple[str, str, str, str]]] = {}
+    for case in root.iter("testcase"):
+        for child in case:
+            if child.tag not in ("failure", "error"):
+                continue
+            classname = case.get("classname", "")
+            name = case.get("name", "")
+            label = f"{classname}::{name}" if classname else name
+            kind = "FAILED" if child.tag == "failure" else "ERROR"
+            key = (classname, name.split("[", 1)[0])
+            entry = (kind, label, child.get("message", ""), child.text or "")
+            groups.setdefault(key, []).append(entry)
+            break
+    if not groups:
+        return None
+
+    out = [
+        f"pytest 결과 (junit): 전체 {totals['tests']}, 실패 {totals['failures']}, "
+        f"오류 {totals['errors']}, 건너뜀 {totals['skipped']}"
+    ]
+    grouped = list(groups.values())
+    for i, cases in enumerate(grouped[:MAX_JUNIT_CASES], 1):
+        kind, label, message, detail = cases[0]
+        out.append(f"\n[{i}] {kind} {label}")
+        message = message.strip()[:500]
+        if message and message.split("\n", 1)[0] not in detail:
+            out.append(f"메시지: {message}")
+        if detail.strip():
+            out.append(_clip_case(detail))
+        if len(cases) > 1:
+            out.append(f"같은 테스트 함수의 다른 실패 {len(cases) - 1}건:")
+            for kind2, label2, message2, _ in cases[1:6]:
+                lines2 = [x.strip() for x in message2.strip().split("\n") if x.strip()]
+                first = " / ".join(lines2[:2])[:200]
+                out.append(f"- {kind2} {label2}" + (f": {first}" if first else ""))
+            if len(cases) > 6:
+                out.append(f"- 그 밖에 {len(cases) - 6}건")
+    rest = [c for cases in grouped[MAX_JUNIT_CASES:] for c in cases]
+    if rest:
+        out.append(f"\n그 밖의 실패 {len(rest)}건 (이름만):")
+        out += [f"- {kind} {label}" for kind, label, _, _ in rest[:50]]
+        if len(rest) > 50:
+            out.append(f"- 그 밖에 {len(rest) - 50}건")
+    return "\n".join(out)
+
+
+def build_input(
+    raw_log: str, junit_xml: str | None = None, *, lines: int = DEFAULT_TAIL_LINES
+) -> tuple[str, str]:
+    """분석에 보낼 글과 그 종류("junit" 또는 "log")를 돌려준다. 비밀값 가림은 호출한 쪽이 한다."""
+    summary = junit_summary(junit_xml) if junit_xml else None
+    if summary is None:
+        return tail_lines(raw_log, lines), "log"
+    tail = tail_lines(raw_log, JUNIT_TAIL_LINES)
+    text = f"{summary}\n\n===== 로그 끝부분 ({JUNIT_TAIL_LINES}줄) =====\n{tail}"
+    if len(text) > MAX_LOG_CHARS:
+        text = text[:MAX_LOG_CHARS]
+    return text, "junit"
 
 
 def redact(text: str, env: dict[str, str] | None = None) -> str:
@@ -186,9 +292,14 @@ def build_context(env: dict[str, str] | None = None) -> dict[str, str]:
     return {k: env[v] for k, v in keys.items() if env.get(v)}
 
 
-def build_user_prompt(log: str, context: dict[str, str]) -> str:
+def build_user_prompt(log: str, context: dict[str, str], source: str = "log") -> str:
     header = "\n".join(f"- {k}: {v}" for k, v in context.items()) or "- (문맥 정보 없음)"
-    return f"빌드 정보\n{header}\n\n실패 로그 (마지막 부분)\n<log>\n{log}\n</log>"
+    title = (
+        "실패한 테스트 (pytest junit XML) + 로그 끝부분"
+        if source == "junit"
+        else "실패 로그 (마지막 부분)"
+    )
+    return f"빌드 정보\n{header}\n\n{title}\n<log>\n{log}\n</log>"
 
 
 def analyze(
@@ -197,12 +308,17 @@ def analyze(
     client: Any,
     model: str = DEFAULT_MODEL,
     context: dict[str, str] | None = None,
+    source: str = "log",
     clock: Any = time.monotonic,
 ) -> AnalysisResult:
     """로그를 분석한다. 어떤 오류가 나도 예외를 밖으로 던지지 않고 ok=False 로 돌려준다."""
     context = context or {}
     result = AnalysisResult(
-        ok=False, model=model, log_lines=log.count("\n") + 1 if log else 0, context=context
+        ok=False,
+        model=model,
+        log_lines=log.count("\n") + 1 if log else 0,
+        input_source=source,
+        context=context,
     )
     if not log.strip():
         result.error = "분석할 로그가 비어 있습니다"
@@ -214,7 +330,7 @@ def analyze(
             model=model,
             max_tokens=MAX_TOKENS,
             system=SYSTEM_PROMPT,
-            messages=[{"role": "user", "content": build_user_prompt(log, context)}],
+            messages=[{"role": "user", "content": build_user_prompt(log, context, source)}],
             output_config={"format": {"type": "json_schema", "schema": REPORT_SCHEMA}},
         )
     except Exception as exc:  # 네트워크·인증·요금 한도 등 무엇이든 보고만 하고 넘어간다
@@ -360,6 +476,9 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     parser.add_argument("log_file", help="Build·Test 출력을 모은 로그 파일 (예: ci.log)")
     parser.add_argument("--out", default="analysis.json", help="분석 결과 JSON 경로")
     parser.add_argument("--lines", type=int, default=DEFAULT_TAIL_LINES, help="보낼 마지막 줄 수")
+    parser.add_argument(
+        "--junit", help="pytest junit XML 경로. 없거나 실패가 없으면 로그 마지막 줄 방식으로 보낸다"
+    )
     args = parser.parse_args(argv)
 
     context = build_context()
@@ -370,14 +489,25 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
         result = AnalysisResult(ok=False, model=model, context=context)
         result.error = f"로그 파일을 읽지 못했습니다: {exc}"
     else:
-        log = redact(tail_lines(raw, args.lines))
+        junit_xml = None
+        if args.junit:
+            try:
+                junit_xml = Path(args.junit).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                junit_xml = None  # Build 실패·OOM 등으로 파일이 없으면 로그 방식으로 간다
+        text, source = build_input(raw, junit_xml, lines=args.lines)
+        log = redact(text)
         api_key = os.environ.get("ANTHROPIC_API_KEY", "")
         if client is None and not api_key:
             result = AnalysisResult(ok=False, model=model, context=context)
             result.error = "ANTHROPIC_API_KEY 가 없습니다 (Jenkins Credentials 'anthropic-api-key')"
         else:
             result = analyze(
-                log, client=client or make_client(api_key), model=model, context=context
+                log,
+                client=client or make_client(api_key),
+                model=model,
+                context=context,
+                source=source,
             )
 
     Path(args.out).write_text(
@@ -388,7 +518,7 @@ def main(argv: list[str] | None = None, *, client: Any = None) -> int:
     print(
         f"analysis usage: ok={result.ok} model={result.model} "
         f"input_tokens={result.usage.input_tokens} output_tokens={result.usage.output_tokens} "
-        f"elapsed={result.elapsed_seconds}s",
+        f"elapsed={result.elapsed_seconds}s source={result.input_source}",
         file=sys.stderr,
     )
     return 0

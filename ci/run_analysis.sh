@@ -2,7 +2,9 @@
 # Build · Test 실패 로그를 Claude API 로 분석해 Discord 로 보고한다 (#36).
 # Jenkinsfile 의 post { failure } 에서 레포 루트(작업 폴더)를 기준으로 실행한다.
 #
-#   bash ci/run_analysis.sh [로그 파일, 기본 ci.log]
+#   bash ci/run_analysis.sh [로그 파일, 기본 ci.log] [junit XML, 기본 junit.xml]
+#
+# junit XML 이 있으면 실패한 테스트별 결과를 함께 보낸다. 없으면(Build 실패, OOM 등) 로그만 보낸다.
 #
 # 필요한 환경변수
 #   ANTHROPIC_API_KEY, DISCORD_WEBHOOK_URL  Jenkins Credentials (withCredentials 로 주입)
@@ -17,9 +19,11 @@
 set -u
 
 LOG_FILE=${1:-ci.log}
+JUNIT_FILE=${2:-junit.xml}
 TAIL_LINES=200
 
-# 마지막 200줄만 보낸다 (원인은 보통 끝에 있고, 전체를 보내면 토큰이 많이 든다)
+# 로그는 마지막 200줄만 넘긴다 (전체를 보내면 토큰이 많이 든다).
+# junit XML 이 있으면 analyze_failure.py 가 그중 끝 40줄만 쓰고 실패 테스트 결과를 앞에 붙인다.
 tail -n "$TAIL_LINES" "$LOG_FILE" > ci-failure.log || exit 1
 
 # 비밀값은 -e 로 이름만 넘긴다. 값이 명령줄·프로세스 목록에 남지 않는다.
@@ -39,12 +43,15 @@ if [ -n "${CI_REDACT_ENV:-}" ]; then
 fi
 
 cid=$(docker create "${env_args[@]}" -w /ci python:3.13-slim \
-  sh -c 'pip install -q -r requirements.txt && python analyze_failure.py ci-failure.log --out analysis.json && python notify.py analysis.json') \
+  sh -c 'pip install -q -r requirements.txt && python analyze_failure.py ci-failure.log --junit junit.xml --out analysis.json && python notify.py analysis.json') \
   || exit 1
 trap 'docker rm -f "$cid" >/dev/null' EXIT
 
 docker cp ci/. "$cid":/ci || exit 1
 docker cp ci-failure.log "$cid":/ci/ci-failure.log || exit 1
+if [ -s "$JUNIT_FILE" ]; then
+  docker cp "$JUNIT_FILE" "$cid":/ci/junit.xml || echo "junit XML 을 넘기지 못했습니다 (로그만으로 분석)"
+fi
 
 rc=0
 docker start -a "$cid" || rc=$?

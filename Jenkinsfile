@@ -32,7 +32,7 @@ pipeline {
             steps {
                 script {
                     // 이전 빌드의 로그가 섞이지 않게 비운다 (Build · Test 출력은 ci.log 에 모은다)
-                    sh 'rm -f ci.log ci-failure.log ci.passed analysis.json'
+                    sh 'rm -f ci.log ci-failure.log ci.passed analysis.json junit.xml'
 
                     def branch = (env.GIT_BRANCH ?: '').replaceFirst('^origin/', '')
                     def t = TARGETS[branch]
@@ -77,17 +77,21 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
                 // 커버리지 결과(coverage.xml)는 SonarQube 가 읽을 수 있게 작업 폴더로 꺼내 온다.
                 // (/app 은 root 소유라 쓰기가 안 되므로 결과 파일은 /tmp 에 만든다)
                 // 출력은 ci.log 에도 남긴다. 통과하면 ci.passed 를 만들어, 뒤 단계(Push · Deploy) 실패는 AI 분석 대상에서 뺀다.
+                // 테스트별 결과(junit.xml)도 꺼내 온다. 실패하면 AI 분석이 로그 대신 실패 테스트별 traceback 을 읽는다.
                 sh '''#!/bin/bash
                     set -o pipefail
                     echo "===== [Test] pytest =====" >> ci.log
                     cid=$(docker create -e COVERAGE_FILE=/tmp/.coverage "$IMAGE_NAME:$IMAGE_TAG" \
-                          python -m pytest -q -p no:cacheprovider --cov=app --cov-report=xml:/tmp/coverage.xml)
+                          python -m pytest -q -p no:cacheprovider --cov=app --cov-report=xml:/tmp/coverage.xml \
+                          --junitxml=/tmp/junit.xml)
                     trap 'docker rm -f "$cid" >/dev/null' EXIT
                     docker cp tests "$cid":/app/tests
                     docker cp docs "$cid":/app/docs
                     rc=0
                     docker start -a "$cid" 2>&1 | tee -a ci.log || rc=$?
                     docker cp "$cid":/tmp/coverage.xml coverage.xml || echo "coverage.xml 을 가져오지 못했습니다"
+                    # OOM 등으로 pytest 가 끝까지 못 돌면 junit.xml 이 없다. 그때 AI 분석은 로그만 읽는다.
+                    docker cp "$cid":/tmp/junit.xml junit.xml 2>/dev/null || echo "junit.xml 을 가져오지 못했습니다"
                     if [ "$rc" -eq 0 ]; then
                         touch ci.passed
                     else
@@ -240,7 +244,7 @@ ENDSSH
                         // 분석·보고가 실패해도 메시지만 남기고, 빌드 결과(실패)는 바꾸지 않는다.
                         sh 'bash ci/run_analysis.sh ci.log || echo "AI 실패 분석을 보내지 못했습니다 (빌드 결과에는 영향 없음)"'
                     }
-                    archiveArtifacts artifacts: 'analysis.json', allowEmptyArchive: true
+                    archiveArtifacts artifacts: 'analysis.json, junit.xml', allowEmptyArchive: true
                 } catch (err) {
                     echo "AI 실패 분석 단계 오류 (빌드 결과에는 영향 없음): ${err}"
                 }
