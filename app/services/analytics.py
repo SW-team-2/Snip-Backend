@@ -56,11 +56,27 @@ SERVICE_DOMAINS = {
 _GOOGLE = re.compile(r"(^|\.)google\.(com|co\.[a-z]{2}|com\.[a-z]{2}|[a-z]{2})$")
 
 
-def referrer_name(host: str | None) -> str:
-    """저장된 유입 호스트를 화면에 보여 줄 이름으로 바꾼다. 없으면 Direct."""
+# 앱 안 브라우저가 Referer 로 남기는 Meta 도메인. 이 경우 Referer 보다 UA 로 판별한 앱을 믿는다
+# (인스타그램 링크가 l.facebook.com 을 거쳐 Facebook 으로 잡히던 문제, #65).
+_META_DOMAINS = ("facebook.com", "fb.com", "instagram.com")
+
+
+def _is_meta(host: str) -> bool:
+    return any(host == d or host.endswith("." + d) for d in _META_DOMAINS)
+
+
+def referrer_name(host: str | None, app: str | None = None) -> str:
+    """저장된 유입 호스트(와 앱 안 브라우저의 앱 이름)를 화면에 보여 줄 이름으로 바꾼다.
+
+    - 앱 안 브라우저에서 열렸고 Referer 가 없거나 Meta 도메인이면 앱 이름 (KakaoTalk, Instagram …)
+    - 다른 사이트 Referer 가 있으면 그 사이트 (카카오톡 안에서 네이버 블로그를 거쳐 왔으면 Naver)
+    - 둘 다 없으면 Direct
+    """
+    host = host.lower().rstrip(".") if host else None
+    if app and (not host or _is_meta(host)):
+        return app
     if not host:
         return DIRECT
-    host = host.lower().rstrip(".")
     for domain, name in SERVICE_DOMAINS.items():
         if host == domain or host.endswith("." + domain):
             return name
@@ -110,7 +126,7 @@ def _to_naive_utc(value: datetime) -> datetime:
 
 def _rows(db: Session, url_id: int, since_utc: datetime) -> list[tuple]:
     stmt = (
-        select(Click.clicked_at, Click.referrer, Click.visitor_hash)
+        select(Click.clicked_at, Click.referrer, Click.referrer_app, Click.visitor_hash)
         .where(Click.url_id == url_id, Click.clicked_at >= since_utc)
         .order_by(Click.clicked_at)
     )
@@ -156,7 +172,7 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
     referrer_total: Counter = Counter()
     visit_times: Counter = Counter()
 
-    for clicked_at, referrer, visitor in _rows(db, url_id, since_utc):
+    for clicked_at, referrer, referrer_app, visitor in _rows(db, url_id, since_utc):
         local = clicked_at.replace(tzinfo=UTC).astimezone(tz)
 
         if local >= this_week:
@@ -176,7 +192,7 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
         if visitor:
             daily_visitors[day].add(visitor)
 
-        name = referrer_name(referrer)
+        name = referrer_name(referrer, referrer_app)
         referrer_by_day[day][name] += 1
         referrer_total[name] += 1
         visit_times[
