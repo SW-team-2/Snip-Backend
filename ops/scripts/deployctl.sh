@@ -12,6 +12,10 @@
 #   {"ts","type":"deploy","image","image_tag","commit","build_number","alembic_head"}
 #   {"ts","type":"rollback","image","image_tag","from_image_tag","alembic_head","result","by","reason"}
 #
+# 실행 방식은 .env 의 DEPLOY_RUNTIME 으로 정한다 (Jenkins 가 기록).
+#   compose(기본) : docker compose 로 fastapi-app / db 서비스를 다룬다.
+#   k8s           : K8S_NAMESPACE 의 deploy/snip-api, snip-db-0 을 kubectl 로 다룬다 (ops/k8s).
+#
 # 종료 코드: 0 성공 · 1 실행 실패(롤백 실패 시 원래 이미지로 복귀) · 2 잘못된 사용/이력에 없음 · 3 마이그레이션 보호로 거부
 #
 # 주의: 다음 Jenkins 배포는 .env 를 새로 만들어 롤백한 이미지를 덮어쓴다.
@@ -46,10 +50,28 @@ field() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 
 image_tag_of() { local name=${1##*/}; [[ $name == *:* ]] && printf '%s' "${name#*:}" || printf 'unknown'; }
 
-current_image() { grep '^APP_IMAGE=' "$ENV_FILE" | tail -n1 | cut -d= -f2-; }
+env_value() { grep "^$1=" "$ENV_FILE" | tail -n1 | cut -d= -f2-; }
+RUNTIME=$(env_value DEPLOY_RUNTIME 2>/dev/null || true); RUNTIME=${RUNTIME:-compose}
+NS=$(env_value K8S_NAMESPACE 2>/dev/null || true)
+[[ $RUNTIME != k8s || -n $NS ]] || die 2 "DEPLOY_RUNTIME=k8s 인데 .env 에 K8S_NAMESPACE 가 없습니다."
+kube() { kubectl -n "$NS" "$@"; }
+
+current_image() {
+  if [[ $RUNTIME == k8s ]]; then
+    kube get deploy/snip-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="snip-api")].image}'
+  else
+    env_value APP_IMAGE
+  fi
+}
 
 # DB 에 적용된 alembic 리비전. 여러 개(브랜치)면 쉼표로 잇는다.
 db_revision() {
+  if [[ $RUNTIME == k8s ]]; then
+    kube exec snip-db-0 -c snip-db -- sh -c \
+      'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version_num from alembic_version order by 1"' \
+      </dev/null | tr -d '\r' | paste -sd, -
+    return
+  fi
   docker compose exec -T db sh -c \
     'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version_num from alembic_version order by 1"' \
     </dev/null | tr -d '\r' | paste -sd, -
@@ -57,6 +79,11 @@ db_revision() {
 
 healthy() {
   local _
+  if [[ $RUNTIME == k8s ]]; then
+    # readinessProbe 가 /healthz 를 본다. Ready 가 되어야 롤아웃이 끝난다.
+    kube rollout status deploy/snip-api --timeout="$((HEALTH_RETRIES * 2))s" >&2
+    return
+  fi
   for _ in $(seq 1 "$HEALTH_RETRIES"); do
     if docker compose exec -T fastapi-app python -c \
       "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')" </dev/null >/dev/null 2>&1; then
@@ -80,6 +107,23 @@ set_app_image() {
 lock() {
   exec 9>"$LOCK_FILE"
   flock -w "$LOCK_WAIT" 9 || die 1 "다른 배포·롤백이 진행 중입니다 ($LOCK_FILE)."
+}
+
+# 앱 이미지를 교체한다. compose 는 .env 의 APP_IMAGE 를 읽고, k8s 는 Deployment 를 바꾼다.
+swap_image() {
+  if [[ $RUNTIME == k8s ]]; then
+    kube set image deploy/snip-api migrate="$1" snip-api="$1" >&2
+  else
+    docker compose up -d --no-deps fastapi-app </dev/null
+  fi
+}
+
+app_logs() {
+  if [[ $RUNTIME == k8s ]]; then
+    kube logs deploy/snip-api --all-containers --tail 30
+  else
+    docker compose logs --tail 30 fastapi-app
+  fi
 }
 
 append() { printf '%s\n' "$1" >>"$HISTORY"; }
@@ -142,20 +186,23 @@ cmd_rollback() {
   fi
 
   # 3) 이미지 준비. 서버에 이미 있으면 Docker Hub 에 접속하지 못해도 진행한다.
-  docker pull -q "$target" >/dev/null 2>&1 || docker image inspect "$target" >/dev/null 2>&1 \
-    || die 1 "이미지를 가져오지 못했습니다: $target"
+  #    (k8s 는 kubelet 이 imagePullSecret 으로 직접 받는다)
+  if [[ $RUNTIME != k8s ]]; then
+    docker pull -q "$target" >/dev/null 2>&1 || docker image inspect "$target" >/dev/null 2>&1 \
+      || die 1 "이미지를 가져오지 못했습니다: $target"
+  fi
 
   # 4) 교체 → 헬스 체크. 실패하면 원래 이미지로 되돌린다.
   local result
   set_app_image "$target"
-  if docker compose up -d --no-deps fastapi-app </dev/null && healthy; then
+  if swap_image "$target" && healthy; then
     result=success
     log "롤백 완료: $tag 정상 동작"
   else
     log "교체 또는 헬스 체크 실패. 원래 이미지($from_tag)로 되돌립니다."
-    docker compose logs --tail 30 fastapi-app >&2 || true
+    app_logs >&2 || true
     set_app_image "$from"
-    if ! { docker compose up -d --no-deps fastapi-app </dev/null && healthy; }; then
+    if ! { swap_image "$from" && healthy; }; then
       log "경고: 원래 이미지($from_tag)도 헬스 체크에 실패했습니다. 직접 확인이 필요합니다."
     fi
     result=failed_reverted

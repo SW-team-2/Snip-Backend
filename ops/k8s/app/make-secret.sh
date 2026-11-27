@@ -2,7 +2,7 @@
 # 서버의 배포 폴더 .env 로 Secret snip-env 를 만들거나 갱신한다. 비밀값은 Git 에 두지 않는다.
 #   ./make-secret.sh dev    # ~/snip-backend-dev/.env → snip-dev/snip-env
 #   ./make-secret.sh prod   # ~/snip-backend/.env     → snip-prod/snip-env
-# compose 전용 키(APP_IMAGE, APP_PORT, COMPOSE_PROJECT_NAME)는 뺀다.
+# 배포 전용 키(APP_IMAGE, APP_PORT, COMPOSE_PROJECT_NAME, DEPLOY_RUNTIME, K8S_NAMESPACE)는 뺀다.
 set -euo pipefail
 case ${1:-} in
   dev)  ENV_FILE=${ENV_FILE:-$HOME/snip-backend-dev/.env} ;;
@@ -11,7 +11,7 @@ case ${1:-} in
 esac
 NS=snip-$1
 tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
-grep -E '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | grep -vE '^(APP_IMAGE|APP_PORT|COMPOSE_PROJECT_NAME)=' > "$tmp"
+grep -E '^[A-Z_][A-Z0-9_]*=' "$ENV_FILE" | grep -vE '^(APP_IMAGE|APP_PORT|COMPOSE_PROJECT_NAME|DEPLOY_RUNTIME|K8S_NAMESPACE)=' > "$tmp"
 kubectl get ns "$NS" >/dev/null 2>&1 || kubectl create ns "$NS"
 kubectl -n "$NS" create secret generic snip-env --from-env-file="$tmp" --dry-run=client -o yaml | kubectl apply -f -
 echo "$NS/snip-env 키: $(cut -d= -f1 "$tmp" | paste -sd' ')"
