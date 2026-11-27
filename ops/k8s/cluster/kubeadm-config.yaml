@@ -1,0 +1,24 @@
+# kubeadm init --config 로 사용 (install-kubeadm.sh)
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: 163.239.77.77
+nodeRegistration:
+  criSocket: unix:///run/containerd/containerd.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+networking:
+  podSubnet: 10.244.0.0/16        # Docker 브리지(172.17~172.30)와 겹치지 않게
+  serviceSubnet: 10.96.0.0/12
+apiServer:
+  certSANs:
+    - 163.239.77.77
+  extraArgs:
+    # Snip 이 쓰던 호스트 포트(3000, 5001~5004)를 NodePort 로 그대로 쓰기 위해 범위를 넓힌다.
+    - name: service-node-port-range
+      value: "3000-32767"
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd
