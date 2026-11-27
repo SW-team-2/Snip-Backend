@@ -2,18 +2,21 @@
 
 ```
 base/                 db(StatefulSet+PVC), api(Deployment, initContainer 로 alembic), web(Deployment), Service
-overlays/dev/         namespace snip-dev,  NodePort 15003/15004 (병행 테스트) → 전환 후 5003/5004
-overlays/prod/        namespace snip-prod, NodePort 5001/5002 (전환 전 적용 금지)
+overlays/dev/         namespace snip-dev,  NodePort 5003/5004
+overlays/prod/        namespace snip-prod, NodePort 5001/5002
+cutover.sh            docker → k8s 전환 (기존 컨테이너 정지, DB 최종 복사, 호스트 포트 적용)
 make-secret.sh        서버 .env → Secret snip-env   (비밀값은 Git 에 두지 않는다)
 make-pull-secret.sh   서버 docker login → imagePullSecret dockerhub (hjkim18/snip-backend 가 비공개)
 ```
 
-## 처음 적용
+## 처음 적용 (병행 테스트 → 전환)
+기존 docker 컨테이너가 호스트 포트를 쓰는 동안에는 overlay 를 그대로 적용하지 않는다. 테스트 포트로 띄운 뒤 `cutover.sh` 로 전환한다.
 ```bash
 ./make-secret.sh dev                 # ~/snip-backend-dev/.env
 ./make-pull-secret.sh snip-dev
-kubectl apply -k overlays/dev
-kubectl -n snip-dev rollout status deploy/snip-api
+kubectl kustomize overlays/dev | sed 's/nodePort: 5003/nodePort: 15003/; s/nodePort: 5004/nodePort: 15004/' | kubectl apply -f -
+# ... 15003/15004 로 테스트 ...
+./cutover.sh dev                     # Jenkinsfile 의 dev runtime 이 k8s 인 커밋이 main 에 머지된 뒤
 ```
 
 ## compose 와 같게 맞춘 것

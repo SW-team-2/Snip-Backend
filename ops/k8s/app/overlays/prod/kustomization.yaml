@@ -10,7 +10,7 @@ images:
     newTag: prod-7
   - name: hjkim18/snip-frontend
     newTag: prod-3
-# 운영 호스트 포트. 전환 전에는 적용하지 않는다 (기존 snip-api/snip-web 가 쓰는 중).
+# 운영 호스트 포트. cutover.sh prod 로 처음 적용한다 (그 전에는 기존 snip-api/snip-web 가 쓰는 중).
 patches:
   - target: {kind: Service, name: snip-api}
     patch: |-

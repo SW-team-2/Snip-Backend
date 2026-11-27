@@ -10,15 +10,15 @@ images:
     newTag: dev-43
   - name: hjkim18/snip-frontend
     newTag: dev-21
-# 병행 테스트 중: 15003/15004. 전환할 때 5003/5004 로 바꾼다 (기존 dev 컨테이너를 멈춘 뒤).
+# 개발 호스트 포트 (Tailscale Funnel :8443 → 127.0.0.1:5003). cutover.sh dev 로 처음 적용한다.
 patches:
   - target: {kind: Service, name: snip-api}
     patch: |-
       - op: replace
         path: /spec/ports/0/nodePort
-        value: 15003
+        value: 5003
   - target: {kind: Service, name: snip-web}
     patch: |-
       - op: replace
         path: /spec/ports/0/nodePort
-        value: 15004
+        value: 5004
