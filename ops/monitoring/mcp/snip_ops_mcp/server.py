@@ -19,6 +19,7 @@ from snip_ops_mcp.backends import (
     BackendError,
     DeployHistory,
     Docker,
+    Kubernetes,
     Loki,
     Prometheus,
     summarize,
@@ -198,7 +199,7 @@ def _image_tag(image: str) -> str:
 
 
 def build_server(
-    docker: Docker, loki: Loki, prometheus: Prometheus, history: DeployHistory
+    docker: Docker | Kubernetes, loki: Loki, prometheus: Prometheus, history: DeployHistory
 ) -> MCPServer:
     server = MCPServer("snip-ops", instructions=INSTRUCTIONS)
 
