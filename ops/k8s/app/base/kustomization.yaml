@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# 운영(snip-prod)과 개발(snip-dev)이 함께 쓰는 공통 정의. 환경별 값은 overlays/<env> 에서 덮어쓴다.
+# 비밀값은 Git 에 두지 않는다: Secret snip-env 는 make-secret.sh 로 서버의 .env 에서 만든다.
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: snip
+resources:
+  - db.yaml
+  - api.yaml
+  - web.yaml

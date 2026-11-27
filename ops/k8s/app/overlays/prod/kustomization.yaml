@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: snip-prod
+resources:
+  - namespace.yaml
+  - ../../base
+# 배포는 Jenkins 가 'kubectl set image' 로 태그만 바꾼다. 여기 값은 처음 적용할 때의 기준 태그.
+images:
+  - name: hjkim18/snip-backend
+    newTag: prod-7
+  - name: hjkim18/snip-frontend
+    newTag: prod-3
+# 운영 호스트 포트. 전환 전에는 적용하지 않는다 (기존 snip-api/snip-web 가 쓰는 중).
+patches:
+  - target: {kind: Service, name: snip-api}
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/nodePort
+        value: 5001
+  - target: {kind: Service, name: snip-web}
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/nodePort
+        value: 5002
