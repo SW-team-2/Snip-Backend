@@ -19,14 +19,24 @@ APIC=$PROJECT-api
 log() { printf '\n\033[1;34m[cutover %s]\033[0m %s\n' "$1" "$2"; }
 k() { kubectl -n "$NS" "$@"; }
 
+# Jenkins 배포·deployctl 롤백과 겹치지 않게 같은 잠금 파일을 잡는다.
+exec 9>"$DEPLOY_DIR/.deploy.lock"
+echo "배포 잠금 대기 중 ($DEPLOY_DIR/.deploy.lock)..."
+flock -w 900 9 || { echo "다른 배포·롤백이 끝나지 않았습니다." >&2; exit 1; }
+
 log 1/7 "사전 확인"
 k get sts/snip-db deploy/snip-api deploy/snip-web >/dev/null
 k rollout status sts/snip-db --timeout=30s
 docker inspect "$APIC" "$DBC" "$WEB" >/dev/null
 U=$(docker exec "$DBC" printenv POSTGRES_USER); D=$(docker exec "$DBC" printenv POSTGRES_DB)
-# 이 시점의 이미지로 k8s 를 맞춘다 (병행 테스트 이후 Jenkins 가 docker 쪽에 배포했을 수 있다)
-IMAGE=$(docker inspect "$APIC" --format '{{.Config.Image}}')
-WEB_IMAGE=$(docker inspect "$WEB" --format '{{.Config.Image}}')
+# 이미지: Jenkins 가 이미 k8s 로 배포했으면(.env 에 DEPLOY_RUNTIME=k8s) k8s 쪽이 최신이다.
+#         아니면 docker 쪽이 최신이다 (병행 테스트 이후 Jenkins 가 docker 로 배포했을 수 있다).
+if grep -q '^DEPLOY_RUNTIME=k8s$' "$DEPLOY_DIR/.env"; then
+  IMAGE=$(k get deploy/snip-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="snip-api")].image}')
+else
+  IMAGE=$(docker inspect "$APIC" --format '{{.Config.Image}}')
+fi
+WEB_IMAGE=$(docker inspect "$WEB" --format '{{.Config.Image}}')   # web 은 아직 docker run 으로 배포된다
 echo "api 이미지: $IMAGE / web 이미지: $WEB_IMAGE"
 read -rp "$NS 전환을 시작할까요? 다운타임이 생깁니다 [y/N] " ok; [[ $ok == y ]] || exit 1
 
