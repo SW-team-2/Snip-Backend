@@ -5,7 +5,7 @@
 //   demo/* → 시연(demo): Build · Test 까지만 실행 (Push · Deploy 없음). 일부러 실패시키는 시연용이며 main 에 머지하지 않는다.
 // Build · Test 가 실패하면 ci.log 를 Claude API 로 분석해 Discord 로 보고한다 (ci/README.md, #36)
 def TARGETS = [
-    'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'compose'],
+    'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'k8s'    ],
     'main'  : [name: 'dev',  port: '5003', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev', runtime: 'k8s'],
 ]
 def DEMO_TARGET = [name: 'demo', port: '0', project: 'none', dir: 'none', envCredential: 'none', runtime: 'none']

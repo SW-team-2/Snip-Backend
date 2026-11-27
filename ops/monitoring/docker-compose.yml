@@ -21,9 +21,11 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
+    # 운영 API 를 호스트 포트(5001)로 수집한다. docker compose 든 쿠버네티스 NodePort 든 같은 주소다.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - monitoring
-      - snip-prod                       # snip-api:8000/metrics 를 API 포트 노출 없이 수집
     restart: unless-stopped
 
   alertmanager:
@@ -74,7 +76,11 @@ services:
       # 컨테이너 로그를 읽기 위해 필요하다. :ro 는 소켓 파일 쓰기만 막을 뿐 Docker API 권한은 그대로이므로
       # 수집 대상은 config.alloy 에서 이름으로 제한한다.
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/log/pods:/var/log/pods:ro  # 쿠버네티스 Pod 로그 (SNIP_K8S_NAMESPACE 의 snip-api · snip-db 만)
       - alloy-data:/var/lib/alloy/data
+    environment:
+      # 운영이 쿠버네티스로 옮겨지면 .env 에 SNIP_K8S_NAMESPACE=snip-prod. 그 전에는 none(아무것도 읽지 않음)
+      SNIP_K8S_NAMESPACE: ${SNIP_K8S_NAMESPACE:-none}
     networks:
       - monitoring
     depends_on:
@@ -123,7 +129,24 @@ services:
     environment:
       MCP_TOKEN_FILE: /run/secrets/ops_mcp_token
       HISTORY_FILE: /data/deploy-history.jsonl
+      # 컨테이너 상태를 읽을 곳: docker(docker-proxy) 또는 k8s(API 서버, 읽기 전용 ServiceAccount)
+      CONTAINER_BACKEND: ${OPS_CONTAINER_BACKEND:-docker}
+      K8S_API_URL: https://163.239.77.77:6443
+      K8S_NAMESPACE: snip-prod
     volumes:
+      # ops/k8s/ops-access/make-credentials.sh 가 만든다 (docker 모드에서도 파일은 있어야 한다)
+      - type: bind
+        source: ./secrets/k8s_ca.crt
+        target: /run/secrets/k8s_ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/k8s_ops_mcp_token
+        target: /run/secrets/k8s_ops_mcp_token
+        read_only: true
+        bind:
+          create_host_path: false
       # 토큰은 커밋하지 않는다. 서버에서 secrets/ops_mcp_token 으로 만든다 (32자 이상).
       - ./secrets/ops_mcp_token:/run/secrets/ops_mcp_token:ro
       # 배포 이력 파일 하나만 읽기 전용으로. 폴더째 마운트하면 같은 폴더의 .env(DB 비밀번호)까지 보인다.
@@ -229,8 +252,19 @@ services:
       RUNNER_TOKEN_FILE: /run/secrets/ops_runner_token
       ROLLBACK_SECRET_FILE: /run/secrets/ops_rollback_secret
       NONCE_FILE: /data/used-approvals.jsonl
+      # 배포 폴더 .env 가 DEPLOY_RUNTIME=k8s 이면 deployctl.sh 가 kubectl 을 쓴다 (ops/k8s/ops-access 권한만)
+      KUBECONFIG: /run/secrets/kubeconfig
+      K8S_NAMESPACE: snip-prod
     volumes:
+      # docker.sock 은 운영이 docker compose 인 동안만 필요하다. 쿠버네티스 전환 후 제거한다.
       - /var/run/docker.sock:/var/run/docker.sock
+      - /usr/bin/kubectl:/usr/local/bin/kubectl:ro   # 호스트 kubectl (정적 바이너리)
+      - type: bind
+        source: ./secrets/k8s_ops_runner.kubeconfig
+        target: /run/secrets/kubeconfig
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${SNIP_DEPLOY_DIR:-/snip-deploy-dir-not-set}
         target: ${SNIP_DEPLOY_DIR:-/snip-deploy-dir-not-set}
@@ -258,17 +292,21 @@ services:
       - ALL
     networks:
       - ops-exec
+      - ops-k8s                         # 쿠버네티스 API(6443) 접근용 (ufw 로 이 대역만 허용)
     restart: unless-stopped
 
 networks:
   monitoring:
     name: snip-monitoring
     external: true
-  snip-prod:
-    name: snip_default                  # 운영 compose 프로젝트(snip)의 기본 네트워크
-    external: true
   ops-internal:
     internal: true                      # 외부(인터넷)로 나가지 못하는 내부 전용 네트워크
+  ops-k8s:
+    # ops-runner 가 쿠버네티스 API 서버(호스트 6443)에 닿기 위한 네트워크. ops-exec 는 internal 이라 호스트에도 닿지 못한다.
+    # 호스트 방화벽(ufw)이 이 대역에서 6443 으로 들어오는 연결만 허용한다 (ops/k8s/ops-access/README.md).
+    ipam:
+      config:
+        - subnet: 192.168.240.0/24
   ops-exec:
     internal: true                      # 에이전트 ↔ 롤백 실행 서버 전용 (#30). 이미지 pull 은 Docker 데몬이 하므로 외부 연결 불필요
 

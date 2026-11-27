@@ -323,3 +323,25 @@ def test_fake_token_format_matches_documented_format():
     assert head == "v1"
     body = json.loads(base64.urlsafe_b64decode(payload_b64 + "=" * (-len(payload_b64) % 4)))
     assert set(body) == {"tag", "by", "exp", "nonce", "msg"}
+
+
+def test_preflight_checks_kubectl_when_kubeconfig_given(tmp_path, monkeypatch):
+    script = tmp_path / "deployctl.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("KUBECONFIG", str(tmp_path / "missing-kubeconfig"))
+    monkeypatch.setattr(
+        "snip_ops_mcp.runner_app.shutil.which",
+        lambda c: "/usr/bin/kubectl" if c == "kubectl" else None,
+    )
+    problems = preflight(str(script), str(tmp_path / "used.jsonl"))
+    assert any("KUBECONFIG 파일이 없습니다" in p for p in problems)
+
+
+def test_preflight_skips_kubectl_without_kubeconfig(tmp_path, monkeypatch):
+    script = tmp_path / "deployctl.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+    problems = preflight(str(script), str(tmp_path / "used.jsonl"))
+    assert not any("kubectl" in p or "KUBECONFIG" in p for p in problems)
