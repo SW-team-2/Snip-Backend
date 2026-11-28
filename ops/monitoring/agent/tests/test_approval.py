@@ -585,6 +585,50 @@ def test_failed_precheck_reports_reason_without_buttons(parts):
     assert parts["service"].approvals == {}
 
 
+def group_with_namespaces(*namespaces):
+    alerts = []
+    for i, ns in enumerate(namespaces):
+        labels = {"alertname": "SnipHigh5xxRate"}
+        if ns is not None:
+            labels["namespace"] = ns
+        alerts.append(
+            {
+                "status": "firing",
+                "labels": labels,
+                "startsAt": "2026-11-13T12:00:00Z",
+                "fingerprint": f"fp{i}",
+            }
+        )
+    return AlertGroup.model_validate({"status": "firing", "alerts": alerts})
+
+
+@pytest.mark.parametrize(
+    "namespaces", [("snip-chaos",), (None, "snip-chaos"), ("snip-prod", "snip-dev")]
+)
+def test_non_prod_alert_gets_no_rollback_button_or_precheck(parts, namespaces):
+    group = group_with_namespaces(*namespaces)
+    reporter = FakeReporter()
+    handler = AgentHandler(FakeAnalyzer(), reporter, approvals=parts["service"])
+    run(handler.handle(Job("analyze", group, group.alerts)))
+
+    embed, components = reporter.sent[0]
+    assert components is None
+    assert parts["runner"].calls == []  # 운영 대상 사전 검사도 하지 않는다
+    assert parts["service"].approvals == {}
+    fields = {f["name"]: f["value"] for f in embed["fields"]}
+    assert "롤백 버튼을 붙이지 않았습니다" in fields["권장 조치"]
+    assert "`prod-56`" in fields["권장 조치"]  # AI 판단은 그대로 보여 준다 (평가용)
+
+
+@pytest.mark.parametrize("namespaces", [(None,), ("snip-prod",), (None, "snip-prod")])
+def test_prod_alert_still_gets_rollback_button(parts, namespaces):
+    group = group_with_namespaces(*namespaces)
+    reporter = FakeReporter()
+    handler = AgentHandler(FakeAnalyzer(), reporter, approvals=parts["service"])
+    run(handler.handle(Job("analyze", group, group.alerts)))
+    assert reporter.sent[0][1] is not None
+
+
 @pytest.mark.parametrize(("action", "tag"), [("observe", ""), ("rollback", "")])
 def test_no_precheck_without_rollback_tag(parts, action, tag):
     reporter = handle(parts, FakeAnalyzer(action, tag))
