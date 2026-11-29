@@ -19,6 +19,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     # 배포 시 Jenkins 가 .env 에 넣는 이미지 이름. 태그를 snip_build_info 메트릭에 싣는다.
     app_image: str = ""
+    # AI 요약(Claude API). 키가 없어도 앱은 정상 기동하고, 요약 API 만 503 을 준다.
+    anthropic_api_key: str = ""
+    summary_model: str = "claude-sonnet-5-5"
+    # 같은 링크의 요약을 다시 만들지 않고 돌려주는 시간(초). 호출 비용을 줄인다.
+    summary_cache_seconds: int = 1800
 
     @property
     def cors_origin_list(self) -> list[str]:
