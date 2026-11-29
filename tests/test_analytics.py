@@ -103,7 +103,15 @@ def test_deleted_link_404(client, db_session, me, link):
 def test_response_shape(client, me, link):
     data = get(client, me, link).json()["data"]
 
-    assert set(data) == {"link", "generatedAt", "summary", "referrers", "visitTimes"}
+    assert set(data) == {
+        "link",
+        "generatedAt",
+        "summary",
+        "referrers",
+        "visitTimes",
+        "devices",
+        "browsers",
+    }
     assert data["link"]["id"] == link.id
     assert set(data["summary"]) == {"totalClicks", "uniqueVisitors", "activeVisitors"}
     assert set(data["summary"]["totalClicks"]) == {"value", "changeRate", "trend"}
@@ -450,3 +458,99 @@ def test_change_rate_compares_same_period_of_last_week(db_session, link):
     assert summary["total_clicks"]["value"] == 1
     assert summary["total_clicks"]["change_rate"] == 0.0
     assert summary["unique_visitors"]["change_rate"] == 0.0
+
+
+# --- 디바이스 / 브라우저 ---------------------------------------------------
+
+
+def add_ua_click(db_session, url, *, device, browser, ago=timedelta(0)):
+    db_session.add(
+        Click(
+            url_id=url.id,
+            clicked_at=now_utc() - ago,
+            device=device,
+            browser=browser,
+            visitor_hash="v",
+        )
+    )
+    db_session.commit()
+
+
+def test_devices_and_browsers_are_empty_without_clicks(client, me, link):
+    data = get(client, me, link).json()["data"]
+
+    assert data["devices"] == {"categories": []}
+    assert data["browsers"] == {"categories": []}
+
+
+def test_device_and_browser_percentages_use_display_names(client, db_session, me, link):
+    for _ in range(3):
+        add_ua_click(db_session, link, device="mobile", browser="Safari")
+    add_ua_click(db_session, link, device="desktop", browser="Chrome")
+
+    data = get(client, me, link).json()["data"]
+
+    assert data["devices"]["categories"] == [
+        {"name": "Mobile", "percentage": 75.0},
+        {"name": "Desktop", "percentage": 25.0},
+    ]
+    assert data["browsers"]["categories"] == [
+        {"name": "Safari", "percentage": 75.0},
+        {"name": "Chrome", "percentage": 25.0},
+    ]
+
+
+def test_unknown_device_and_browser_are_counted_as_others(client, db_session, me, link):
+    add_ua_click(db_session, link, device="other", browser="Other")
+    add_ua_click(db_session, link, device=None, browser=None)
+
+    data = get(client, me, link).json()["data"]
+
+    assert data["devices"]["categories"] == [{"name": "Others", "percentage": 100.0}]
+    assert data["browsers"]["categories"] == [{"name": "Others", "percentage": 100.0}]
+
+
+def test_device_and_browser_only_count_last_seven_days(client, db_session, me, link):
+    add_ua_click(db_session, link, device="mobile", browser="Safari", ago=timedelta(days=10))
+    add_ua_click(db_session, link, device="desktop", browser="Chrome")
+
+    data = get(client, me, link).json()["data"]
+
+    assert data["devices"]["categories"] == [{"name": "Desktop", "percentage": 100.0}]
+    assert data["browsers"]["categories"] == [{"name": "Chrome", "percentage": 100.0}]
+
+
+def test_browsers_beyond_top_n_are_folded_into_others(client, db_session, me, link):
+    for i in range(7):
+        for _ in range(7 - i):
+            add_ua_click(db_session, link, device="desktop", browser=f"B{i}")
+
+    categories = get(client, me, link).json()["data"]["browsers"]["categories"]
+
+    assert [c["name"] for c in categories] == ["B0", "B1", "B2", "B3", "B4", "Others"]
+    assert categories[-1]["percentage"] == 10.7  # (2 + 1) / 28
+    assert round(sum(c["percentage"] for c in categories), 1) == 100.0
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("mobile", "Mobile"),
+        ("Desktop", "Desktop"),
+        ("tablet", "Tablet"),
+        ("bot", "Bot"),
+        ("other", "Others"),
+        (None, "Others"),
+        ("", "Others"),
+    ],
+)
+def test_device_label(value, expected):
+    assert analytics_service.device_label(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("Chrome", "Chrome"), ("Samsung Internet", "Samsung Internet"), ("Other", "Others"), (None, "Others")],
+)
+def test_browser_label(value, expected):
+    assert analytics_service.browser_label(value) == expected

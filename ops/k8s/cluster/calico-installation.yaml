@@ -1,0 +1,23 @@
+# Calico 설치 설정 (tigera-operator 가 읽는다)
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+spec:
+  calicoNetwork:
+    # 이 서버에는 Docker 브리지가 10개 이상 있어서 자동 감지가 엉뚱한 인터페이스를 고를 수 있다.
+    nodeAddressAutodetectionV4:
+      interface: eth0
+    ipPools:
+      - name: default-ipv4-ippool
+        cidr: 10.244.0.0/16
+        blockSize: 26
+        encapsulation: VXLANCrossSubnet
+        natOutgoing: Enabled
+        nodeSelector: all()
+---
+apiVersion: operator.tigera.io/v1
+kind: APIServer
+metadata:
+  name: default
+spec: {}

@@ -1,13 +1,14 @@
-// 브랜치별 배포 대상 (같은 팀 서버에 compose 프로젝트를 나눠서 띄운다)
+// 브랜치별 배포 대상 (같은 팀 서버. runtime 으로 docker compose / 쿠버네티스를 고른다)
 //   deploy → 운영(prod): 포트 5001, ~/snip-backend,     compose 프로젝트 snip      (기존 DB 사용)
-//   main   → 개발(dev):  포트 5003, ~/snip-backend-dev, compose 프로젝트 snip-dev  (별도 DB)
+//   main   → 개발(dev):  포트 5003, ~/snip-backend-dev, k8s namespace snip-dev   (별도 DB)
+//   runtime 'k8s' 는 ops/k8s/app 매니페스트가 클러스터에 적용되어 있어야 한다 (ops/k8s/README.md).
 //   demo/* → 시연(demo): Build · Test 까지만 실행 (Push · Deploy 없음). 일부러 실패시키는 시연용이며 main 에 머지하지 않는다.
 // Build · Test 가 실패하면 ci.log 를 Claude API 로 분석해 Discord 로 보고한다 (ci/README.md, #36)
 def TARGETS = [
-    'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env'],
-    'main'  : [name: 'dev',  port: '5003', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev'],
+    'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'k8s'    ],
+    'main'  : [name: 'dev',  port: '5003', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev', runtime: 'k8s'],
 ]
-def DEMO_TARGET = [name: 'demo', port: '0', project: 'none', dir: 'none', envCredential: 'none']
+def DEMO_TARGET = [name: 'demo', port: '0', project: 'none', dir: 'none', envCredential: 'none', runtime: 'none']
 
 pipeline {
     agent any
@@ -48,10 +49,12 @@ pipeline {
                     env.DEPLOY_PROJECT    = t.project
                     env.DEPLOY_DIR        = t.dir
                     env.DEPLOY_ENV_CREDENTIAL = t.envCredential
+                    env.DEPLOY_RUNTIME    = t.runtime
+                    env.K8S_NAMESPACE     = "snip-${t.name}"
                     // 빌드번호 태그 (환경 접두사로 dev/prod 이미지가 섞이지 않게, 롤백 시 추적 가능)
                     env.IMAGE_TAG         = "${t.name}-${env.BUILD_NUMBER}"
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ${t.name} (${branch})"
-                    echo "배포 대상: ${t.name} → 팀 서버 포트 ${t.port}, ~/${t.dir}"
+                    echo "배포 대상: ${t.name} → 팀 서버 포트 ${t.port}, ~/${t.dir} (${t.runtime})"
                 }
             }
         }
@@ -153,7 +156,8 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
                 // .env와 팀 서버 접속 정보는 Jenkins Credentials에서만 관리 (빌드 로그에는 **** 로 마스킹)
                 withCredentials([
                     file(credentialsId: env.DEPLOY_ENV_CREDENTIAL, variable: 'ENV_FILE'),
-                    string(credentialsId: 'team-server-target', variable: 'REMOTE')
+                    string(credentialsId: 'team-server-target', variable: 'REMOTE'),
+                    string(credentialsId: 'anthropic-api-key', variable: 'ANTHROPIC_API_KEY')
                 ]) {
                     sshagent(credentials: ['admin']) {
                         sh '''
@@ -167,9 +171,12 @@ scp ops/scripts/deployctl.sh "$REMOTE:${DEPLOY_DIR}/deployctl.sh"
 ssh "$REMOTE" "chmod 755 ${DEPLOY_DIR}/deployctl.sh"
 {
   cat "$ENV_FILE"; echo
+  echo "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}"
   echo "APP_IMAGE=${IMAGE_NAME}:${IMAGE_TAG}"
   echo "APP_PORT=${DEPLOY_PORT}"
   echo "COMPOSE_PROJECT_NAME=${DEPLOY_PROJECT}"
+  echo "DEPLOY_RUNTIME=${DEPLOY_RUNTIME}"
+  echo "K8S_NAMESPACE=${K8S_NAMESPACE}"
 } | ssh "$REMOTE" "umask 077 && cat > ${DEPLOY_DIR}/.env"
 
 # 원격 스크립트는 stdin 으로 전달되므로, stdin 을 읽는 명령이 뒤쪽 스크립트를 삼키지 않도록
@@ -184,6 +191,32 @@ exec 9>.deploy.lock
 flock -w 600 9 || { echo "다른 배포·롤백이 진행 중입니다."; exit 1; }
 
 IMAGE=$(grep '^APP_IMAGE=' .env | tail -n1 | cut -d= -f2-)
+RUNTIME=$(grep '^DEPLOY_RUNTIME=' .env | tail -n1 | cut -d= -f2-)
+
+if [ "$RUNTIME" = k8s ]; then
+  NS=$(grep '^K8S_NAMESPACE=' .env | tail -n1 | cut -d= -f2-)
+  # 1) .env 로 Secret snip-env 갱신 (배포 전용 키는 뺀다). 새 Pod 가 새 값을 읽는다.
+  grep -E '^[A-Z_][A-Z0-9_]*=' .env \
+    | grep -vE '^(APP_IMAGE|APP_PORT|COMPOSE_PROJECT_NAME|DEPLOY_RUNTIME|K8S_NAMESPACE)=' > .env.k8s
+  kubectl -n "$NS" create secret generic snip-env --from-env-file=.env.k8s --dry-run=client -o yaml \
+    | kubectl apply -f -
+  rm -f .env.k8s
+  # 2) 이미지 교체. 마이그레이션은 initContainer(migrate) 가, 헬스 체크는 readinessProbe(/healthz) 가 맡는다.
+  #    롤링 업데이트(maxUnavailable 0): 새 Pod 가 Ready 가 되어야 기존 Pod 가 내려간다.
+  kubectl -n "$NS" set image deploy/snip-api migrate="$IMAGE" snip-api="$IMAGE"
+  if kubectl -n "$NS" rollout status deploy/snip-api --timeout=180s; then
+    ./deployctl.sh record-deploy "$IMAGE" "$GIT_COMMIT" "$BUILD_NUMBER" < /dev/null \
+      || echo "경고: 배포 이력을 기록하지 못했습니다."
+    kubectl -n "$NS" get pods -l app.kubernetes.io/name=snip-api
+    exit 0
+  fi
+  echo "롤아웃 실패. 이전 ReplicaSet 으로 되돌립니다 (기존 Pod 는 계속 서비스 중)."
+  kubectl -n "$NS" logs deploy/snip-api --all-containers --tail 50 || true
+  kubectl -n "$NS" rollout undo deploy/snip-api
+  kubectl -n "$NS" rollout status deploy/snip-api --timeout=120s || true
+  exit 1
+fi
+
 docker pull "$IMAGE"
 
 # 1) DB 기동 (healthy 될 때까지 대기)  2) 마이그레이션  3) 앱 교체

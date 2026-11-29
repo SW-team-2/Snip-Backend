@@ -4,10 +4,10 @@
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
-| `snip-prometheus` | `snip-api:8000/metrics` 수집(15초), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-prometheus` | 호스트 `:5001/metrics` 수집(15초, `instance` 라벨은 `snip-api:8000` 유지), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
 | `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
-| `snip-alloy` | Docker 로그 중 `snip-api`, `snip-db` 만 Loki 로 전송 | 내부 `:12345` |
+| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 전환 후 `/var/log/pods`) | 내부 `:12345` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
 | `snip-docker-proxy` | MCP 서버의 Docker 조회 전용 프록시 (쓰기 API 차단) | 내부 전용 네트워크 `:2375` |
@@ -15,14 +15,15 @@
 | `snip-ops-runner` | 롤백 실행 서버 (#30). Discord 승인 후 에이전트가 직접 호출하는 `rollback_deployment` 하나만 제공. Claude 는 접근 불가. [mcp/README.md](mcp/README.md#롤백-실행-서버-snip-ops-runner-30) | 내부 전용 네트워크 `:8000` |
 
 ```
-snip-api ──(snip_default)──▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
+snip-api ──(host :5001)───▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
    │ 컨테이너 로그                    │                   │                │   └──▶ Discord 봇 (보고)
-   └──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker
+   └──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker/k8s
                                       └──▶ snip-grafana   └─(에이전트 전달 실패 시)─▶ Discord webhook
          (모두 snip-monitoring 네트워크)
 ```
 
 - 팀 서버는 다른 팀 컨테이너가 함께 도는 **공용 서버**다. 수집 대상은 이름으로 `snip-api`, `snip-db` 만 허용한다 (`alloy/config.alloy`, `prometheus/prometheus.yml`).
+- prod 가 쿠버네티스(snip-prod)로 옮겨간 뒤에는 ops-mcp·ops-runner 가 k8s API 를 쓴다. 방화벽·권한·전환 스위치는 [ops/k8s/ops-access/README.md](../k8s/ops-access/README.md).
 - 데이터소스와 대시보드는 **파일이 원본**이다 (`grafana/provisioning`, `grafana/dashboards`). UI 에서 고친 대시보드는 JSON 으로 내보내 커밋한다.
 
 ## 알림 규칙 (`prometheus/rules/snip-api.yml`)
