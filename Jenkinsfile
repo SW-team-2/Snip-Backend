@@ -156,7 +156,8 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
                 // .env와 팀 서버 접속 정보는 Jenkins Credentials에서만 관리 (빌드 로그에는 **** 로 마스킹)
                 withCredentials([
                     file(credentialsId: env.DEPLOY_ENV_CREDENTIAL, variable: 'ENV_FILE'),
-                    string(credentialsId: 'team-server-target', variable: 'REMOTE')
+                    string(credentialsId: 'team-server-target', variable: 'REMOTE'),
+                    string(credentialsId: 'anthropic-api-key', variable: 'ANTHROPIC_API_KEY')
                 ]) {
                     sshagent(credentials: ['admin']) {
                         sh '''
@@ -170,6 +171,7 @@ scp ops/scripts/deployctl.sh "$REMOTE:${DEPLOY_DIR}/deployctl.sh"
 ssh "$REMOTE" "chmod 755 ${DEPLOY_DIR}/deployctl.sh"
 {
   cat "$ENV_FILE"; echo
+  echo "ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}"
   echo "APP_IMAGE=${IMAGE_NAME}:${IMAGE_TAG}"
   echo "APP_PORT=${DEPLOY_PORT}"
   echo "COMPOSE_PROJECT_NAME=${DEPLOY_PROJECT}"
