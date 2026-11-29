@@ -1,0 +1,157 @@
+# 장애 실험 환경(snip-chaos) 알림 규칙 (#70, #81). 실험 스크립트는 ops/chaos/ 에 있다.
+# - 수집 대상은 job="snip-chaos-api" (#76). 운영 규칙(snip-api.yml)은 job="snip-api" 만 보므로 여기서 따로 둔다.
+# - 모든 규칙에 labels.namespace: snip-chaos 를 직접 붙인다. sum() 같은 집계는 결과에서 namespace 라벨을 지우는데,
+#   라벨이 없는 알림을 ops-agent 는 운영 알림으로 보고 롤백 버튼을 붙인다 (agent/snip_ops_agent/handlers.py).
+# - 알림 이름은 SnipChaos* 로 시작한다. 운영 알림과 이름이 겹치지 않게 한다.
+# - 지연 기준은 운영과 같다 (loadtest/README.md 합격 기준).
+
+groups:
+  - name: snip-chaos
+    rules:
+      - alert: SnipChaosApiDown
+        # 실험 환경이 꺼져 있을 때 계속 울리지 않도록, 최근 15분 안에 한 번이라도 살아 있었던 경우만 본다.
+        expr: |
+          up{job="snip-chaos-api"} == 0
+          and on()
+          max_over_time(up{job="snip-chaos-api"}[15m]) == 1
+        for: 30s
+        labels:
+          severity: critical
+          namespace: snip-chaos
+        annotations:
+          title: "실험 API 응답 없음"
+          summary: "실험 환경(snip-chaos) API 상태를 확인하지 못하고 있습니다"
+          description: "host:5005/metrics 에 접근할 수 없습니다. 실험 중 Pod 삭제·메모리 초과·DB 파괴일 수 있습니다."
+
+      - alert: SnipChaosHigh5xxRate
+        expr: |
+          (
+            sum(rate(snip_http_requests_total{job="snip-chaos-api", status=~"5.."}[2m]))
+            /
+            sum(rate(snip_http_requests_total{job="snip-chaos-api"}[2m]))
+          ) > 0.05
+          and on()
+          sum(rate(snip_http_requests_total{job="snip-chaos-api"}[2m])) > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          namespace: snip-chaos
+        annotations:
+          title: "실험 API 오류 비율 상승"
+          summary: "실험 환경 API 오류(5xx) 비율이 {{ $value | humanizePercentage }}로 기준 5%를 넘었습니다"
+          description: "최근 2분간 5xx 응답 비율이 5% 를 넘었습니다."
+
+      - alert: SnipChaosRedirectLatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", path="/{code}"}[5m]))
+          ) > 0.3
+        for: 2m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 리다이렉트 지연"
+          summary: "실험 환경 리다이렉트가 느립니다 (p95 {{ $value | humanizeDuration }}, 기준 300ms)"
+          description: "최근 5분 GET /{code} p95 가 300ms 를 넘었습니다."
+
+      - alert: SnipChaosListLatencyHigh
+        # c1 (#71) 목록 API DB 병목
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", method="GET", path="/api/links"}[5m]))
+          ) > 0.5
+        for: 2m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 목록 API 지연"
+          summary: "실험 환경 링크 목록 API 가 느립니다 (p95 {{ $value | humanizeDuration }}, 기준 500ms)"
+          description: "최근 5분 GET /api/links p95 가 500ms 를 넘었습니다."
+
+      - alert: SnipChaosDbPoolSaturated
+        # c1 (#71). 커넥션 풀이 90% 이상 찬 상태가 이어지면 요청이 줄을 선다.
+        expr: |
+          max(snip_db_pool_connections_in_use{job="snip-chaos-api"})
+          /
+          max(snip_db_pool_connections_max{job="snip-chaos-api"})
+          >= 0.9
+        for: 1m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 DB 커넥션 풀 포화"
+          summary: "실험 환경 DB 커넥션 풀 사용률이 {{ $value | humanizePercentage }} 입니다"
+          description: "사용 중 연결 수가 최대치의 90% 이상인 상태가 1분 넘게 이어졌습니다."
+
+      - alert: SnipChaosClickRecordFailures
+        expr: increase(snip_click_record_failures_total{job="snip-chaos-api"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 클릭 기록 실패"
+          summary: "실험 환경 방문 기록(클릭)이 저장되지 않고 있습니다 (최근 5분 {{ $value | humanize }}건 실패)"
+          description: "리다이렉트는 됐지만 클릭 저장이 실패했습니다. DB 장애일 수 있습니다."
+
+      - alert: SnipChaosDeleteSpike
+        # c3 (#73) 권한 우회. 평소 삭제는 분당 몇 건 수준이라 분당 10건을 넘으면 비정상으로 본다.
+        expr: |
+          sum(rate(snip_http_requests_total{job="snip-chaos-api", method="DELETE", status=~"2.."}[2m])) * 60 > 10
+        for: 1m
+        labels:
+          severity: critical
+          namespace: snip-chaos
+        annotations:
+          title: "실험 링크 삭제 급증"
+          summary: "실험 환경에서 링크 삭제가 분당 {{ $value | humanize }}건으로 급증했습니다"
+          description: "짧은 시간에 삭제가 몰렸습니다. 다른 사용자 id(X-User-Id) 위조로 남의 링크를 지우는 공격일 수 있습니다."
+
+      - alert: SnipChaosCodeScan
+        # c5 (#75) 단축 코드 무작위 대입. 없는 코드(404)가 리다이렉트 요청의 절반을 넘고 초당 1건 이상일 때.
+        expr: |
+          (
+            sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m]))
+            /
+            sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}"}[2m]))
+          ) > 0.5
+          and on()
+          sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m])) > 1
+        for: 1m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 단축 코드 대입 의심"
+          summary: "실험 환경에서 없는 단축 코드 요청 비율이 {{ $value | humanizePercentage }} 입니다"
+          description: "없는 코드(404) 요청이 몰렸습니다. 단축 코드를 무작위로 대입하는 공격일 수 있습니다."
+
+      - alert: SnipChaosPodRestarting
+        # c2 (#72). kube-state-metrics 설치와 수집 job 추가 뒤에 동작한다 (그 전에는 지표가 없어 울리지 않는다).
+        expr: increase(kube_pod_container_status_restarts_total{namespace="snip-chaos"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          namespace: snip-chaos
+        annotations:
+          title: "실험 Pod 재시작"
+          summary: "실험 환경 {{ $labels.pod }} 컨테이너가 최근 5분 {{ $value | humanize }}번 재시작했습니다"
+          description: "Pod 강제 삭제, 메모리 초과, liveness 실패 등으로 재시작했습니다."
+
+      - alert: SnipChaosOOMKilled
+        # c2 (#72). 마지막 종료 이유가 OOMKilled 이고 최근 10분 안에 재시작한 컨테이너. kube-state-metrics 필요.
+        expr: |
+          max by (pod, container) (kube_pod_container_status_last_terminated_reason{namespace="snip-chaos", reason="OOMKilled"}) == 1
+          and on(pod, container)
+          max by (pod, container) (increase(kube_pod_container_status_restarts_total{namespace="snip-chaos"}[10m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+          namespace: snip-chaos
+        annotations:
+          title: "실험 Pod 메모리 초과 종료"
+          summary: "실험 환경 {{ $labels.pod }}/{{ $labels.container }} 가 메모리 상한을 넘어 종료(OOMKilled)됐습니다"
+          description: "컨테이너 메모리 상한(limits.memory)보다 많이 써서 강제 종료됐습니다."
