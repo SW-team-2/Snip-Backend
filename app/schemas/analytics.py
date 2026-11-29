@@ -1,4 +1,4 @@
-"""분석 대시보드 응답 스키마 (MVP 지표 5개)."""
+"""분석 대시보드 응답 스키마 (MVP 지표 5개 + 디바이스·브라우저 비율)."""
 
 from datetime import date
 from typing import Literal
@@ -72,9 +72,19 @@ class VisitTimes(CamelModel):
     series: list[VisitTimePoint]
 
 
+class Distribution(CamelModel):
+    """디바이스·브라우저처럼 값별 비율을 보여 주는 지표."""
+
+    categories: list[NamedPercentage] = Field(
+        description="최근 7일 상위 N개 + Others 비율. 합계 100. 클릭이 없으면 빈 배열"
+    )
+
+
 class Analytics(CamelModel):
     link: Link
     generated_at: UtcDatetime
     summary: AnalyticsSummary
     referrers: Referrers
     visit_times: VisitTimes
+    devices: Distribution
+    browsers: Distribution
