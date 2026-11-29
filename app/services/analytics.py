@@ -7,6 +7,7 @@
 - 현재 활성 방문자 : 최근 5분 distinct visitor_hash
 - 유입 경로 / 방문 시간대 : 최근 7일 (6일 전 00:00 부터 지금까지, 스파크라인과 같은 7일)
 - 유입 경로 이름 : 저장된 호스트를 서비스 이름으로 묶는다 (referrer_name)
+- 디바이스 / 브라우저 : 유입 경로와 같은 최근 7일. 상위 N개 + Others 비율(%), 합계 100.0
 
 NOTE: 지금은 최근 2주치 원시 클릭을 읽어 Python 에서 집계한다. 데이터가 늘면
 SQL 집계나 일별 집계 테이블로 옮긴다. 그때도 응답 스키마는 바뀌지 않도록 설계했다.
@@ -25,6 +26,7 @@ from app.models import Click
 
 WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"]
 TOP_N_REFERRERS = 5
+TOP_N_BREAKDOWN = 5  # 디바이스·브라우저 비율에서 따로 보여 줄 항목 수. 나머지는 Others
 TREND_DAYS = 7
 ACTIVE_WINDOW_MINUTES = 5
 
@@ -86,6 +88,39 @@ def percentages(counts: list[int]) -> list[float]:
     return [value / 10 for value in tenths]
 
 
+# clicks 테이블의 device 는 소문자(mobile/desktop/tablet/bot/other)로 저장된다 (services/clicks.py).
+DEVICE_LABELS = {"mobile": "Mobile", "desktop": "Desktop", "tablet": "Tablet", "bot": "Bot"}
+
+
+def device_label(value: str | None) -> str:
+    """저장된 device 값을 화면에 보여 줄 이름으로 바꾼다. 없거나 other 이면 Others."""
+    return DEVICE_LABELS.get((value or "").lower(), OTHERS)
+
+
+def browser_label(value: str | None) -> str:
+    """저장된 browser 값을 화면 이름으로 바꾼다. 저장 값은 모르는 브라우저를 'Other' 로 둔다."""
+    return OTHERS if not value or value == "Other" else value
+
+
+def distribution(counter: Counter, top_n: int = TOP_N_BREAKDOWN) -> list[dict]:
+    """값별 개수를 상위 N개 + Others 의 비율(%) 목록으로 바꾼다. 합계는 100.0 이다.
+
+    클릭이 하나도 없으면 빈 목록이다. 프론트는 빈 목록을 "아직 집계된 데이터가 없어요" 로 보여 준다.
+    저장된 값이 Others 인 항목도 나머지와 합쳐 Others 하나로만 나온다.
+    """
+    if not counter:
+        return []
+    named = [(name, count) for name, count in counter.most_common() if name != OTHERS][:top_n]
+    items = [{"name": name, "value": count} for name, count in named]
+    others = sum(counter.values()) - sum(count for _, count in named)
+    if others:
+        items.append({"name": OTHERS, "value": others})
+    return [
+        {"name": item["name"], "percentage": pct}
+        for item, pct in zip(items, percentages([item["value"] for item in items]), strict=True)
+    ]
+
+
 def _tz() -> ZoneInfo:
     return ZoneInfo(get_settings().tz_display)
 
@@ -110,7 +145,13 @@ def _to_naive_utc(value: datetime) -> datetime:
 
 def _rows(db: Session, url_id: int, since_utc: datetime) -> list[tuple]:
     stmt = (
-        select(Click.clicked_at, Click.referrer, Click.visitor_hash)
+        select(
+            Click.clicked_at,
+            Click.referrer,
+            Click.visitor_hash,
+            Click.device,
+            Click.browser,
+        )
         .where(Click.url_id == url_id, Click.clicked_at >= since_utc)
         .order_by(Click.clicked_at)
     )
@@ -154,9 +195,11 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
     daily_visitors: dict[date, set[str]] = defaultdict(set)
     referrer_by_day: dict[date, Counter] = defaultdict(Counter)
     referrer_total: Counter = Counter()
+    device_total: Counter = Counter()
+    browser_total: Counter = Counter()
     visit_times: Counter = Counter()
 
-    for clicked_at, referrer, visitor in _rows(db, url_id, since_utc):
+    for clicked_at, referrer, visitor, device, browser in _rows(db, url_id, since_utc):
         local = clicked_at.replace(tzinfo=UTC).astimezone(tz)
 
         if local >= this_week:
@@ -179,6 +222,9 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
         name = referrer_name(referrer)
         referrer_by_day[day][name] += 1
         referrer_total[name] += 1
+        # 값이 없거나 알 수 없는 클릭(User-Agent 를 알 수 없는 경우 등)은 Others 로 센다.
+        device_total[device_label(device)] += 1
+        browser_total[browser_label(browser)] += 1
         visit_times[
             WEEKDAY_KO[local.weekday()] if granularity == "day" else f"{local.hour:02d}"
         ] += 1
@@ -240,4 +286,6 @@ def build(db: Session, url_id: int, granularity: str = "day", now: datetime | No
             "granularity": granularity,
             "series": [{"label": label, "value": visit_times.get(label, 0)} for label in labels],
         },
+        "devices": {"categories": distribution(device_total)},
+        "browsers": {"categories": distribution(browser_total)},
     }
