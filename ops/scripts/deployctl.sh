@@ -69,6 +69,18 @@ current_image() {
 # DB 에 적용된 alembic 리비전. 여러 개(브랜치)면 쉼표로 잇는다.
 db_revision() {
   if [[ $RUNTIME == k8s ]]; then
+    # DB 복제(CloudNativePG)로 옮겼으면 Service db 가 snip-pg 의 primary 를 가리킨다 (ops/k8s/app/migrate-db.sh).
+    if [[ $(kube get svc db -o jsonpath='{.spec.selector.cnpg\.io/cluster}') == snip-pg ]]; then
+      local primary
+      primary=$(kube get pod -l cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary \
+        -o jsonpath='{.items[0].metadata.name}')
+      [[ -n $primary ]] || return 1
+      # Pod 안에서 postgres(peer 인증)로 읽는다. 비밀번호가 필요 없다.
+      kube exec "$primary" -c postgres -- \
+        psql -d snip -tAc "select version_num from alembic_version order by 1" \
+        </dev/null | tr -d '\r' | paste -sd, -
+      return
+    fi
     kube exec snip-db-0 -c snip-db -- sh -c \
       'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version_num from alembic_version order by 1"' \
       </dev/null | tr -d '\r' | paste -sd, -

@@ -36,13 +36,21 @@ kubectl kustomize "overlays/$1" \
   | sed -E "s#hjkim18/snip-backend:[^\"[:space:]]+#$API_IMAGE#; s#hjkim18/snip-frontend:[^\"[:space:]]+#$WEB_IMAGE#" \
   > "$RENDERED"
 
+# DB 복제(base/db.yaml)는 데이터를 옮긴 뒤에만 적용한다. Service db 를 먼저 바꾸면 앱이 빈 DB 를 본다.
+# 옮기기 전(Service db 가 아직 기존 StatefulSet 을 가리킴)에는 DB 관련 리소스를 빼고 적용한다.
+SELECTOR=()
+if [[ $(k get svc db -o jsonpath='{.spec.selector.cnpg\.io/cluster}' 2>/dev/null) != snip-pg ]]; then
+  SELECTOR=(-l 'snip.io/part notin (db-cluster,db-service)')
+  log "DB 는 아직 단일 PostgreSQL 입니다. DB 복제는 건너뜁니다 (옮기기: ./migrate-db.sh $1)"
+fi
+
 log "바뀌는 내용 (kubectl diff)"
-kubectl diff -f "$RENDERED" || true   # 차이가 있으면 종료 코드 1
+kubectl diff -f "$RENDERED" "${SELECTOR[@]}" || true   # 차이가 있으면 종료 코드 1
 
 read -r -p "적용할까요? [y/N] " answer
 [[ $answer == y ]] || { echo "취소했습니다."; exit 0; }
 
-kubectl apply -f "$RENDERED"
+kubectl apply -f "$RENDERED" "${SELECTOR[@]}"
 log "롤아웃 대기"
 k rollout status sts/snip-redis --timeout=300s
 k rollout status deploy/snip-api --timeout=600s

@@ -57,6 +57,23 @@ kubectl -n calico-system get pods -o wide  # calico-node 가 노드마다 Runnin
 kubectl -n snip-prod get --raw "/api/v1/namespaces/snip-prod/pods/<워커의 api Pod>:8000/proxy/healthz"
 ```
 
+### 4) 역할 라벨
+노드 이름은 서버 이름과 다를 수 있습니다(`kubectl get nodes` 로 확인). 설계(`docs/infra.md`)대로 붙입니다.
+
+| 라벨 | 노드 | 쓰는 곳 |
+| --- | --- | --- |
+| `snip.io/ingress=true` | sogang004 | Gateway nginx (`gateway/install.sh` 가 컨트롤 플레인에 자동으로 붙임) |
+| `snip.io/db=true` | sogang011 · 013 · 014 | PostgreSQL 인스턴스 3개 (노드당 하나) |
+| `snip.io/redis=true` | sogang011 · 013 · 014 | Redis + Sentinel 3개 (노드당 하나) |
+
+```bash
+for n in <sogang011 노드> <sogang013 노드> <sogang014 노드>; do
+  kubectl label node "$n" snip.io/db=true snip.io/redis=true --overwrite
+done
+kubectl get nodes -L snip.io/ingress,snip.io/db,snip.io/redis
+```
+API · click-writer 는 라벨 없이 워커에 고르게 퍼집니다(컨트롤 플레인은 피함).
+
 ### 노드 빼기
 ```bash
 kubectl drain <노드> --ignore-daemonsets --delete-emptydir-data && kubectl delete node <노드>

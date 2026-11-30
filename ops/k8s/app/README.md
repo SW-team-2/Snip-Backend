@@ -39,13 +39,38 @@ docker exec snip-dev-db pg_dump -U "$U" -d "$D" -Fc \
 kubectl -n snip-dev scale deploy/snip-api --replicas=1
 ```
 
-## 수평 확장 (워커 노드 + Redis)
-워커 노드를 붙인 뒤([cluster/README.md](../cluster/README.md#워커-노드-추가)) 실행합니다.
+## 인프라 확장 (설계: `docs/infra.md`)
+로드 밸런서 → Redis Sentinel → 클릭 Write-behind → DB 복제 순서로 적용합니다. 단계마다 부하 테스트로 효과를 잽니다.
+
+| 파일 | 내용 |
+| --- | --- |
+| `base/gateway.yaml` | Gateway · HTTPRoute · NginxProxy. 호스트 포트(5001/5003)는 nginx 가 받고, API Pod 들에 나눠 보낸다 |
+| `base/redis.yaml` | Redis StatefulSet 3개(redis + sentinel). 캐시 · 클릭 큐 |
+| `base/click-writer.yaml` | 클릭 큐를 묶어서 DB 에 저장하는 작업자 (API 와 같은 이미지) |
+| `base/db.yaml` | CloudNativePG 클러스터 snip-pg (primary 1 + replica 2) + Service db |
+| `scale-out.sh` | 지금 이미지를 유지한 채 매니페스트 적용. DB 를 옮기기 전에는 DB 복제를 건너뜀 |
+| `migrate-db.sh` | 단일 PostgreSQL → snip-pg 로 데이터 이전 (백업 · 행 수 비교 · Service 전환) |
+
+### 적용 순서 (dev 먼저, 같은 순서로 prod)
 ```bash
-./scale-out.sh prod     # kubectl diff 를 보여 주고 y 를 누르면 적용
+# 0. 워커 참여 · 역할 라벨 (../cluster/README.md), 모니터링 RBAC · 토큰 (../../monitoring/README.md)
+# 1. 로드 밸런서
+bash ../gateway/install.sh                 # 한 번만
+# 2~3. Redis Sentinel · Write-behind 가 들어간 백엔드 이미지를 먼저 배포한다 (main/deploy 머지 → Jenkins)
+#      clicks.event_id 마이그레이션은 API 의 migrate 가 올린다
+./scale-out.sh dev                         # Gateway · API 4 · Redis · click-writer (DB 복제는 건너뜀)
+# 4. DB 복제
+bash ../cnpg/install.sh                    # 한 번만
+./make-secret.sh dev                       # snip-pg-app 생성
+./migrate-db.sh dev                        # 다운타임 수 분
+./scale-out.sh dev                         # 이제 DB 복제까지 포함해 적용 (변경 없음이면 정상)
 ```
-- **`kubectl apply -k overlays/prod`를 그대로 쓰지 않습니다.** overlay 의 이미지 태그는 처음 적용할 때 값이라 운영이 옛 버전으로 롤아웃됩니다. `scale-out.sh`는 지금 이미지로 바꿔 넣고 적용합니다.
-- API Pod 4개를 노드에 고르게 나눕니다. 들어오는 요청은 Service(kube-proxy)가 Pod 들에 나눠 줍니다. 입구는 여전히 팀 서버 `:5001` 입니다.
-- 리다이렉트 캐시는 Redis 지원이 들어간 백엔드 이미지가 배포된 뒤에 켜집니다. 그 전에는 `REDIS_URL`을 무시하고 지금처럼 동작합니다.
-- DB 연결: Pod 마다 최대 15개(`app/core/db.py`) × 4 = 60. PostgreSQL 기본 `max_connections`(100) 안쪽입니다. 복제본을 6개 넘게 늘리면 확인하세요.
-- 모니터링이 Pod 마다 수집하도록 함께 바꿨습니다(`ops/monitoring/prometheus/prometheus.yml`, `alloy/config.alloy`). 적용 순서는 [ops/monitoring/README.md](../../monitoring/README.md#수평-확장-후-pod-마다-수집).
+
+### 주의
+- **`kubectl apply -k overlays/<env>`를 그대로 쓰지 않습니다.** overlay 의 이미지 태그는 처음 값이라 옛 버전으로 롤아웃됩니다.
+- Gateway 로 넘어가는 순간(API Service 가 NodePort → ClusterIP) 호스트 포트를 잠깐 비웠다가 nginx 가 받습니다. 수 초 끊길 수 있습니다.
+- 단계별로 효과를 재려면 기능을 환경변수로 끌 수 있습니다.
+  - 캐시·큐 끄기: `kubectl -n snip-dev set env deploy/snip-api REDIS_SENTINELS-`
+  - 큐만 끄기: `CLICK_WRITE_MODE=direct`
+- 장애 실험 환경(snip-chaos) overlay 가 `snip-api` Service 의 nodePort 를 패치하고 있다면 NginxProxy 의 nodePort 패치로 바꿔야 합니다 (overlays/dev 참고).
+- DB 연결: API 4 × 15 + click-writer 2 × 15 = 최대 90. snip-pg 의 `max_connections` 는 200 입니다.

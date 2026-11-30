@@ -95,6 +95,48 @@ scrape_configs:
       - source_labels: [__meta_kubernetes_pod_name]
         target_label: pod
 
+  # DB 복제 (CloudNativePG 클러스터 snip-pg). 인스턴스마다 오퍼레이터 내장 exporter(포트 metrics, 9187).
+  # 복제 지연(cnpg_pg_replication_lag), 연결 수, primary 여부 등을 본다.
+  - job_name: snip-db
+    scheme: https
+    authorization:
+      credentials_file: /run/secrets/k8s_prometheus_token
+    tls_config:
+      ca_file: /run/secrets/k8s_ca.crt
+    kubernetes_sd_configs:
+      - role: pod
+        api_server: https://163.239.77.77:6443
+        authorization:
+          credentials_file: /run/secrets/k8s_prometheus_token
+        tls_config:
+          ca_file: /run/secrets/k8s_ca.crt
+        namespaces:
+          names: [snip-prod]
+        selectors:
+          - role: pod
+            label: cnpg.io/cluster=snip-pg
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
+        regex: postgres;metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_pod_name, __meta_kubernetes_pod_container_port_number]
+        regex: (.+);(.+);(.+)
+        target_label: __metrics_path__
+        replacement: /api/v1/namespaces/$1/pods/$2:$3/proxy/metrics
+      - target_label: __address__
+        replacement: 163.239.77.77:6443
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: instance
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_label_cnpg_io_instanceRole]
+        target_label: role
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+
   - job_name: prometheus
     static_configs:
       - targets: ["localhost:9090"]

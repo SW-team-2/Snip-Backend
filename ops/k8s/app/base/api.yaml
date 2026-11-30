@@ -81,6 +81,10 @@ spec:
             # 큐에 넣지 못하면 DB 에 바로 저장한다. 끄려면 direct.
             - name: CLICK_WRITE_MODE
               value: stream
+            # 통계 API 만 replica 로 (base/db.yaml 의 snip-pg-ro). 닿지 않으면 primary 를 쓴다
+            # (DB 복제로 옮기기 전에도 안전하다).
+            - name: DATABASE_READ_HOST
+              value: snip-pg-ro
             # Gateway(nginx)가 붙인 X-Forwarded-For 를 믿을 주소: Pod 대역(Calico 10.244.0.0/16).
             # uvicorn 이 직접 읽는 환경변수다. 없으면 모든 방문자가 nginx IP 하나로 보인다.
             - name: FORWARDED_ALLOW_IPS

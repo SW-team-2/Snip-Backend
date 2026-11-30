@@ -137,3 +137,16 @@ cd ~/snip-backend
 - Redis 메모리가 차면 API 는 클릭을 DB 에 바로 저장하는 방식으로 넘어간다(`snip_click_queue_total{result="fallback"}`).
 - 급하면 큐를 끈다: `kubectl -n snip-prod set env deploy/snip-api CLICK_WRITE_MODE=direct` (쌓인 것은 writer 가 계속 저장한다).
 
+## SnipDbReplicationLag
+
+**의미:** DB 복제(CloudNativePG 클러스터 `snip-pg`)의 replica 가 primary 보다 30초 넘게 늦다. 통계 API(replica 에서 읽음)가 늦은 값을 보여 준다.
+
+**확인**
+1. `kubectl -n snip-prod get cluster snip-pg` — Ready, 인스턴스 수, 현재 primary
+2. `kubectl -n snip-prod get pods -l cnpg.io/cluster=snip-pg -L cnpg.io/instanceRole -o wide` — 재시작 중인 replica, 노드
+3. Grafana: `cnpg_pg_replication_lag` 를 Pod 별로, primary 쓰기량(`snip_click_writer_events_total` 증가율)
+
+**조치**
+- replica 하나가 계속 뒤처지면 다시 만든다: `kubectl -n snip-prod delete pod <replica Pod>` (오퍼레이터가 primary 에서 다시 복제한다). 동기 replica 가 하나 남아 있으면 쓰기는 계속된다.
+- 노드 디스크가 찼으면 노드부터 정리한다 (local-path 볼륨은 노드 디스크를 쓴다).
+

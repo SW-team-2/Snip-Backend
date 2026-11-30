@@ -92,3 +92,16 @@ groups:
           description: "클릭 큐(Redis Stream snip:clicks)에 5분 넘게 5000건 이상 남아 있습니다. click-writer Pod 상태와 DB 쓰기 오류를 확인하세요."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipclickbacklog
 
+      - alert: SnipDbReplicationLag
+        # replica 가 primary 를 따라가지 못한다. 통계(replica 에서 읽음)가 늦어지고,
+        # 이 상태에서 primary 가 죽으면 failover 후 최근 데이터가 빠질 수 있다(동기 replica 는 제외).
+        expr: max(cnpg_pg_replication_lag{job="snip-db"}) > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          title: "DB 복제 지연"
+          summary: "DB replica 가 primary 보다 {{ $value | humanizeDuration }} 늦습니다"
+          description: "snip-pg 의 replica 복제 지연이 5분 넘게 30초를 넘었습니다. replica Pod 의 디스크 · 네트워크 상태와 primary 의 쓰기량을 확인하세요."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipdbreplicationlag
+

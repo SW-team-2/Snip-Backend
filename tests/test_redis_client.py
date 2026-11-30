@@ -47,3 +47,58 @@ def test_backoff_trips_once_and_expires():
     assert b.trip() is False  # 이미 건너뛰는 중
     now[0] = 11
     assert not b.active()
+
+
+def test_read_host_swaps_only_host(monkeypatch):
+    from app.core import db as db_module
+
+    s = settings(
+        database_url="postgresql://snip:p%40ss@db:5432/snip",
+        database_read_host="snip-pg-ro",
+    )
+    monkeypatch.setattr(db_module, "get_settings", lambda: s)
+    url = db_module._read_engine().url
+    assert (url.host, url.username, url.password, url.database, url.port) == (
+        "snip-pg-ro",
+        "snip",
+        "p@ss",
+        "snip",
+        5432,
+    )
+
+
+def test_read_engine_is_primary_without_read_host(monkeypatch):
+    from app.core import db as db_module
+
+    monkeypatch.setattr(db_module, "get_settings", lambda: settings())
+    assert db_module._read_engine() is db_module.engine
+
+
+def test_read_session_falls_back_to_primary_when_replica_is_down(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    from app.core import db as db_module
+
+    class DownEngine:
+        calls = 0
+
+        def connect(self):
+            DownEngine.calls += 1
+            raise OperationalError("connect", {}, Exception("could not translate host name"))
+
+    now = [0.0]
+    monkeypatch.setattr(db_module, "read_engine", DownEngine())
+    monkeypatch.setattr(db_module, "_read_backoff", Backoff(30, clock=lambda: now[0]))
+
+    for _ in range(2):
+        gen = db_module.get_read_db()
+        session = next(gen)
+        assert session.get_bind() is db_module.engine  # primary
+        gen.close()
+    assert DownEngine.calls == 1  # 실패 뒤에는 잠시 replica 를 시도하지 않는다
+
+    now[0] = 31
+    gen = db_module.get_read_db()
+    next(gen)
+    gen.close()
+    assert DownEngine.calls == 2

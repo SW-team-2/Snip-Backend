@@ -8,6 +8,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     database_url: str = "postgresql://snip:snip@localhost:5432/snip"
+    # 읽기 전용 replica 호스트 (DB 복제, ops/k8s/app/base/db.yaml 의 snip-pg-ro).
+    # 통계 API 만 쓴다. 계정 · DB 이름은 DATABASE_URL 과 같고 호스트만 바꾼다.
+    # 비우면 primary 를 쓴다.
+    database_read_host: str = ""
     short_base_url: str = "http://localhost:8000"
     # 주 단위로 교체하는 비밀값이므로 기본값을 두지 않는다.
     visitor_hash_salt: str
