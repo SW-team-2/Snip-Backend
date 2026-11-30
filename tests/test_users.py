@@ -88,18 +88,22 @@ def test_non_string_name_422(client):
 
 def test_concurrent_registration_falls_back_to_existing(db_session, monkeypatch):
     # 다른 요청이 먼저 같은 닉네임을 저장한 상황: 조회 시점엔 없었지만 INSERT 는 UNIQUE 위반.
-    db_session.add(User(username="홍길동"))
+    # 첫 조회만 "없음" 으로 만들어 INSERT → IntegrityError → 재조회 경로를 실제로 탄다.
+    existing = User(username="홍길동")
+    db_session.add(existing)
     db_session.commit()
     real_find = user_service.find_by_name
-    calls = iter([None])
-    monkeypatch.setattr(
-        user_service, "find_by_name", lambda db, name: next(calls, None) or real_find(db, name)
-    )
+    misses = [None]
+
+    def find_missing_once(db, name):
+        return misses.pop() if misses else real_find(db, name)
+
+    monkeypatch.setattr(user_service, "find_by_name", find_missing_once)
 
     user, created = user_service.register_or_enter(db_session, "홍길동")
 
     assert created is False
-    assert user.username == "홍길동"
+    assert user.id == existing.id
     assert db_session.query(User).count() == 1
 
 
@@ -144,3 +148,23 @@ def test_new_user_id_gives_up_after_attempts(db_session, monkeypatch):
 
     with pytest.raises(RuntimeError):
         user_service.new_user_id(db_session)
+
+
+def test_concurrent_registration_gives_up_when_refetch_keeps_failing(db_session, monkeypatch):
+    # INSERT 가 계속 UNIQUE 위반인데 재조회도 계속 실패하면, 정해진 횟수만 다시 시도하고
+    # 숨기지 않고 예외를 올린다 (→ 500 INTERNAL_ERROR).
+    db_session.add(User(id=user_service.USER_ID_MIN, username="홍길동"))
+    db_session.commit()
+    monkeypatch.setattr(user_service, "find_by_name", lambda db, name: None)
+    attempts = []
+    real_new_id = user_service.new_user_id
+
+    def counting_new_id(db):
+        attempts.append(1)
+        return real_new_id(db)
+
+    monkeypatch.setattr(user_service, "new_user_id", counting_new_id)
+
+    with pytest.raises(RuntimeError):
+        user_service.register_or_enter(db_session, "홍길동")
+    assert len(attempts) == user_service.ID_ATTEMPTS

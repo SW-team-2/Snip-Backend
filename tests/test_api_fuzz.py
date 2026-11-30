@@ -15,7 +15,6 @@ from hypothesis import HealthCheck, settings
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.generation import GenerationMode
 
-from app.api.summary import get_claude_client
 from app.main import app
 from app.models import Url, User
 
@@ -34,26 +33,8 @@ KNOWN_ISSUES = {
 }
 
 
-class _FakeClaude:
-    """anthropic.Anthropic 처럼 client.messages.create(...) 로 부를 수 있는 가짜."""
-
-    class _Text:
-        type = "text"
-        text = "- 테스트 요약"
-
-    class _Response:
-        content = []
-
-    def __init__(self):
-        self.messages = self
-        self._Response.content = [self._Text()]
-
-    def create(self, **kwargs):
-        return self._Response()
-
-
 @pytest.fixture
-def fuzz_env(client, db_session):
+def fuzz_env(client, db_session, fake_claude):
     """연산마다 새 DB: 사용자 1명, 그 사용자의 링크 1개."""
     user = User(username="퍼징사용자")
     db_session.add(user)
@@ -61,7 +42,6 @@ def fuzz_env(client, db_session):
     link = Url(user_id=user.id, code="fuzz1", original_url="https://example.com")
     db_session.add(link)
     db_session.commit()
-    app.dependency_overrides[get_claude_client] = lambda: _FakeClaude()
     return user, link
 
 
