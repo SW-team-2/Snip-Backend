@@ -13,15 +13,49 @@ alerting:
         - targets: ["snip-alertmanager:9093"]
 
 scrape_configs:
-  # 운영 API. 호스트 포트 5001 로 접근한다 (docker compose · 쿠버네티스 NodePort 모두 같은 주소).
-  # instance 라벨은 예전 값(snip-api:8000)으로 유지해 전환 전후 시리즈가 이어지게 한다.
+  # 운영 API. snip-prod 의 snip-api Pod 마다 따로 수집한다.
+  # Pod 가 여러 노드에 흩어지므로 NodePort(5001) 한 곳으로 긁으면 매번 다른 Pod 에 닿아 카운터가 섞인다.
+  # Pod 목록은 쿠버네티스 API 로 찾고, 지표도 API 서버를 거쳐(pods/proxy) 가져온다.
+  # 그래서 이 컨테이너가 다른 노드의 Pod IP 에 직접 닿을 필요가 없다 (권한: ops/k8s/ops-access/rbac.yaml).
+  # instance · pod 라벨은 Pod 이름. 기존 규칙·대시보드·MCP 는 모두 sum 으로 합치므로 그대로 동작한다.
   - job_name: snip-api
-    metrics_path: /metrics
-    static_configs:
-      - targets: ["host.docker.internal:5001"]
+    scheme: https
+    authorization:
+      credentials_file: /run/secrets/k8s_prometheus_token
+    tls_config:
+      ca_file: /run/secrets/k8s_ca.crt
+    kubernetes_sd_configs:
+      - role: pod
+        api_server: https://163.239.77.77:6443
+        authorization:
+          credentials_file: /run/secrets/k8s_prometheus_token
+        tls_config:
+          ca_file: /run/secrets/k8s_ca.crt
+        namespaces:
+          names: [snip-prod]
+        selectors:
+          - role: pod
+            label: app.kubernetes.io/name=snip-api
     relabel_configs:
-      - target_label: instance
-        replacement: snip-api:8000
+      # Pod 마다 컨테이너 포트별로 대상이 생긴다. 앱 컨테이너의 http 포트만 남긴다 (initContainer migrate 제외).
+      - source_labels: [__meta_kubernetes_pod_container_name, __meta_kubernetes_pod_container_port_name]
+        regex: snip-api;http
+        action: keep
+      - source_labels: [__meta_kubernetes_pod_phase]
+        regex: Running
+        action: keep
+      - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_pod_name, __meta_kubernetes_pod_container_port_number]
+        regex: (.+);(.+);(.+)
+        target_label: __metrics_path__
+        replacement: /api/v1/namespaces/$1/pods/$2:$3/proxy/metrics
+      - target_label: __address__
+        replacement: 163.239.77.77:6443
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: instance
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
 
   - job_name: prometheus
     static_configs:

@@ -6,14 +6,17 @@ groups:
   - name: snip-api
     rules:
       - alert: SnipApiDown
-        expr: up{job="snip-api"} == 0
+        # API Pod 가 여러 개다. 하나라도 살아 있으면 서비스는 된다: 모두 수집 실패이거나,
+        # 수집할 Pod 자체가 없을 때(absent: 전부 내려가 대상 목록이 빈 경우) 울린다.
+        # Pod 한두 개의 재시작은 쿠버네티스가 복구하므로 여기서 다루지 않는다.
+        expr: (sum(up{job="snip-api"}) == 0) or absent(up{job="snip-api"})
         for: 1m
         labels:
           severity: critical
         annotations:
           title: "운영 API 응답 없음"
           summary: "운영 API 상태를 1분 넘게 확인하지 못하고 있습니다"
-          description: "snip-api:8000/metrics 에 1분 이상 접근할 수 없습니다. 컨테이너 중지·재시작 또는 네트워크 문제일 수 있습니다."
+          description: "snip-prod 의 snip-api Pod 어느 것에서도 1분 이상 /metrics 를 가져오지 못했습니다. Pod 가 모두 중지·재시작 중이거나, 쿠버네티스 API 서버·네트워크 문제일 수 있습니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipapidown
 
       - alert: SnipHigh5xxRate

@@ -8,4 +8,5 @@ labels:
 resources:
   - db.yaml
   - api.yaml
+  - redis.yaml
   - web.yaml

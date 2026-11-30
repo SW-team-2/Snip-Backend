@@ -1,0 +1,68 @@
+# 리다이렉트 조회 캐시 (app/core/cache.py). API Pod 가 모두 이 하나를 같이 쓴다.
+# 캐시라서 디스크에 저장하지 않는다. 재시작하면 비고, 그동안 API 는 DB 에서 다시 채운다.
+apiVersion: v1
+kind: Service
+metadata:
+  name: snip-redis                # REDIS_URL=redis://snip-redis:6379/0 (api.yaml)
+spec:
+  selector:
+    app.kubernetes.io/name: snip-redis
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snip-redis
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate                # 캐시는 하나만. 교체 중 잠깐 비어도 API 는 DB 로 동작한다
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-redis
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999            # 공식 이미지의 redis 사용자
+        runAsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: snip-redis
+          image: redis:8.2-alpine
+          args:
+            - --save
+            - ""                  # 디스크 저장(RDB) 끔
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - 200mb
+            - --maxmemory-policy
+            - allkeys-lru         # 가득 차면 오래 안 쓴 링크부터 버린다
+          ports:
+            - name: redis
+              containerPort: 6379
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: data, mountPath: /data}
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: redis}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}   # maxmemory 200mb + 여유
+      volumes:
+        - name: data
+          emptyDir: {}

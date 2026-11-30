@@ -32,7 +32,7 @@ cd ~/snip-backend
 
 ## SnipApiDown
 
-**의미:** Prometheus 가 1분 이상 `snip-api:8000/metrics` 를 읽지 못했다. API 가 내려갔거나, 응답하지 못하거나, 모니터링 네트워크 연결이 끊겼다.
+**의미:** Prometheus 가 1분 이상 snip-prod 의 API Pod 어느 것에서도 `/metrics` 를 읽지 못했다(또는 수집할 Pod 가 없다). API Pod 가 모두 내려갔거나, 응답하지 못하거나, 쿠버네티스 API 서버·모니터링 연결이 끊겼다. `kubectl -n snip-prod get pods -o wide` 로 Pod 와 노드 상태부터 본다.
 
 **확인**
 1. `docker ps -a --filter name='^snip-api$'` — 컨테이너가 꺼졌거나 재시작을 반복하는지
