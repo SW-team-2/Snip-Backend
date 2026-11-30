@@ -30,7 +30,7 @@ metadata:
 type: kubernetes.io/service-account-token
 ---
 # ── ops-runner: deployctl.sh rollback (k8s 모드) 에 필요한 것만 ──
-#   현재 이미지 조회 · set image · rollout status → deployments get/watch, snip-api 만 patch
+#   현재 이미지 조회 · set image · rollout status → deployments get/watch, snip-api · snip-click-writer 만 patch
 #   DB 리비전 조회 → snip-db-0 에만 exec
 #   실패 시 로그 → pods/log
 apiVersion: v1
@@ -46,7 +46,7 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [snip-api]
+    resourceNames: [snip-api, snip-click-writer]   # 같은 이미지라 함께 되돌린다
     verbs: [patch]
   - apiGroups: [apps]
     resources: [replicasets]

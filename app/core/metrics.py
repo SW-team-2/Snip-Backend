@@ -73,6 +73,16 @@ REDIRECT_CACHE = Counter(
 )
 
 
+# 클릭 Write-behind (app/services/click_queue.py).
+# fallback 은 큐에 넣지 못해 DB 에 바로 저장한 건수.
+CLICK_QUEUE = Counter(
+    "snip_click_queue_total",
+    "클릭 큐 적재 결과",
+    ["result"],
+    registry=REGISTRY,
+)
+
+
 def image_tag_of(image: str) -> str:
     """'hjkim18/snip-backend:prod-31' → 'prod-31'. 태그가 없으면 'unknown'.
 

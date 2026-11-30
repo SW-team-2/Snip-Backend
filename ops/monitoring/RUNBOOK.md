@@ -121,3 +121,19 @@ cd ~/snip-backend
 - 에이전트를 당장 살릴 수 없으면 알림을 Discord 로 직접 보내도록 되돌린다: `alertmanager/alertmanager.yml` 의 `route.receiver` 를 `discord` 로 바꾸고 `docker compose restart alertmanager`
 
 복구되면 10분 안에 이 알림이 해결(resolved)로 바뀐다.
+
+## SnipClickBacklog
+
+**의미:** 클릭 큐(Redis Stream `snip:clicks`)에 저장되지 않은 클릭이 5분 넘게 5000건 이상 쌓여 있다. 리다이렉트는 정상이지만 통계가 늦다.
+
+**확인**
+1. `kubectl -n snip-prod get pods -l app.kubernetes.io/name=snip-click-writer -o wide` — Running 인가, 재시작이 반복되는가
+2. `kubectl -n snip-prod logs deploy/snip-click-writer --tail 50` — `click writer step failed` 다음의 예외(DB 연결, 컬럼 없음 등)
+3. Grafana: `snip_click_writer_batch_failures_total` 증가, `snip_click_stream_pending`
+
+**조치**
+- writer 가 죽어 있으면 재시작: `kubectl -n snip-prod rollout restart deploy/snip-click-writer`. 쌓인 클릭은 순서대로 저장된다(중복은 `event_id` 가 막는다).
+- DB 쓰기 실패면 DB 부터 복구한다. 그동안 클릭은 큐에 남아 있다.
+- Redis 메모리가 차면 API 는 클릭을 DB 에 바로 저장하는 방식으로 넘어간다(`snip_click_queue_total{result="fallback"}`).
+- 급하면 큐를 끈다: `kubectl -n snip-prod set env deploy/snip-api CLICK_WRITE_MODE=direct` (쌓인 것은 writer 가 계속 저장한다).
+

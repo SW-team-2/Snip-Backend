@@ -203,11 +203,22 @@ if [ "$RUNTIME" = k8s ]; then
   rm -f .env.k8s
   # 2) 이미지 교체. 마이그레이션은 initContainer(migrate) 가, 헬스 체크는 readinessProbe(/healthz) 가 맡는다.
   #    롤링 업데이트(maxUnavailable 0): 새 Pod 가 Ready 가 되어야 기존 Pod 가 내려간다.
+  #    api 가 먼저다: api 의 migrate 가 DB 스키마를 올린 뒤에 click-writer(같은 이미지)를 바꾼다.
+  #    api 는 Pod 4개를 하나씩 교체하므로 시간을 넉넉히 준다.
   kubectl -n "$NS" set image deploy/snip-api migrate="$IMAGE" snip-api="$IMAGE"
-  if kubectl -n "$NS" rollout status deploy/snip-api --timeout=180s; then
+  if kubectl -n "$NS" rollout status deploy/snip-api --timeout=420s; then
+    # 클릭 Write-behind 저장 작업자 (ops/k8s/app/base/click-writer.yaml). 없는 환경이면 건너뛴다.
+    if kubectl -n "$NS" get deploy/snip-click-writer >/dev/null 2>&1; then
+      kubectl -n "$NS" set image deploy/snip-click-writer click-writer="$IMAGE"
+      if ! kubectl -n "$NS" rollout status deploy/snip-click-writer --timeout=180s; then
+        echo "경고: click-writer 롤아웃 실패. 되돌립니다 (클릭은 Stream 에 쌓여 있다가 저장된다)."
+        kubectl -n "$NS" logs deploy/snip-click-writer --tail 50 || true
+        kubectl -n "$NS" rollout undo deploy/snip-click-writer || true
+      fi
+    fi
     ./deployctl.sh record-deploy "$IMAGE" "$GIT_COMMIT" "$BUILD_NUMBER" < /dev/null \
       || echo "경고: 배포 이력을 기록하지 못했습니다."
-    kubectl -n "$NS" get pods -l app.kubernetes.io/name=snip-api
+    kubectl -n "$NS" get pods -l 'app.kubernetes.io/name in (snip-api,snip-click-writer)' -o wide
     exit 0
   fi
   echo "롤아웃 실패. 이전 ReplicaSet 으로 되돌립니다 (기존 Pod 는 계속 서비스 중)."

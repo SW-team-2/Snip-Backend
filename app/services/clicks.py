@@ -3,6 +3,7 @@
 import hashlib
 import logging
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
@@ -12,6 +13,9 @@ from user_agents import parse as parse_user_agent
 from app.core.config import get_settings
 from app.core.metrics import CLICK_RECORD_FAILURES
 from app.models import Click
+
+if TYPE_CHECKING:
+    from app.services.click_queue import ClickQueue
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,41 @@ def visitor_hash(ip: str, user_agent: str, when: datetime) -> str:
     return hashlib.sha256(f"{ip}{user_agent}{week_salt(when)}".encode()).hexdigest()
 
 
+def build_click(
+    *,
+    url_id: int,
+    clicked_at: datetime,
+    ip: str,
+    user_agent: str,
+    referer: str | None,
+) -> dict:
+    """저장할 클릭 한 건. 원본 IP · 전체 Referer · User-Agent 는 담지 않는다 (큐에도 남지 않게)."""
+    device, browser = parse_device_and_browser(user_agent)
+    return {
+        "url_id": url_id,
+        "clicked_at": clicked_at,
+        "referrer": referrer_host(referer),
+        "device": device,
+        "browser": browser,
+        "visitor_hash": visitor_hash(ip, user_agent, clicked_at),
+    }
+
+
+def insert_clicks(db: Session, rows: list[dict]) -> None:
+    """클릭 여러 건을 한 번에 INSERT 한다. event_id 가 이미 있는 행은 건너뛴다(중복 전달 대비).
+
+    커밋은 호출한 쪽이 한다.
+    """
+    if not rows:
+        return
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:  # 테스트(SQLite)
+        from sqlalchemy.dialects.sqlite import insert
+    stmt = insert(Click.__table__).on_conflict_do_nothing(index_elements=["event_id"])
+    db.execute(stmt, rows)
+
+
 def record_click(
     session_factory: sessionmaker[Session],
     *,
@@ -97,24 +136,29 @@ def record_click(
     ip: str,
     user_agent: str,
     referer: str | None,
+    queue: "ClickQueue | None" = None,
 ) -> None:
     """리다이렉트 응답을 보낸 뒤 백그라운드에서 실행된다.
+
+    큐(Write-behind)가 켜져 있으면 Redis Stream 에 넣고 끝낸다.
+    click-writer 가 묶어서 DB 에 저장한다.
+    큐가 없거나 넣지 못하면 지금처럼 DB 에 바로 저장한다. 클릭을 버리지 않는다.
 
     요청의 DB 세션은 이미 닫혔으므로 새 세션을 연다.
     명세상 클릭 적재 실패가 리다이렉트에 영향을 주면 안 되므로, 어떤 에러도 밖으로 내보내지 않는다.
     """
     try:
-        device, browser = parse_device_and_browser(user_agent)
-        click = Click(
+        row = build_click(
             url_id=url_id,
             clicked_at=clicked_at,
-            referrer=referrer_host(referer),
-            device=device,
-            browser=browser,
-            visitor_hash=visitor_hash(ip, user_agent, clicked_at),
+            ip=ip,
+            user_agent=user_agent,
+            referer=referer,
         )
+        if queue is not None and queue.enqueue(row):
+            return
         with session_factory() as db:
-            db.add(click)
+            db.add(Click(**row))
             db.commit()
     except Exception:
         CLICK_RECORD_FAILURES.inc()

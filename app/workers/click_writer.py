@@ -1,0 +1,196 @@
+"""click-writer: Redis Stream 의 클릭을 묶어서 DB 에 저장한다 (Write-behind 의 저장 쪽).
+
+    python -m app.workers.click_writer
+
+  1. 소비자 그룹 click-writers 로 새 이벤트를 최대 BATCH_SIZE 건, 최대 BLOCK_MS 기다려 읽는다.
+  2. 한 번의 INSERT(여러 행) + 커밋. event_id 가 이미 있으면 건너뛴다.
+  3. 커밋한 뒤에 XACK · XDEL. 커밋 전에 죽으면 이벤트가 pending 으로 남는다.
+  4. CLAIM_IDLE_MS 넘게 pending 인 이벤트는 살아 있는 writer 가 가져가 다시 처리한다 (XAUTOCLAIM).
+     → 최소 1회 저장. 중복은 event_id UNIQUE 가 막는다.
+
+Pod 여러 개가 같은 그룹으로 나눠 읽는다. 소비자 이름은 Pod 이름(HOSTNAME).
+지표는 METRICS_PORT 의 /metrics (Prometheus job snip-click-writer).
+"""
+
+import logging
+import os
+import signal
+import time
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, start_http_server
+
+from app.core.config import get_settings
+from app.core.logging import setup_logging
+from app.services.click_queue import FIELD, GROUP, STREAM, decode
+from app.services.clicks import insert_clicks
+
+log = logging.getLogger("snip.click_writer")
+
+BATCH_SIZE = 500
+BLOCK_MS = 1000
+CLAIM_IDLE_MS = 60_000
+CLAIM_EVERY_SECONDS = 30
+STATS_EVERY_SECONDS = 15
+METRICS_PORT = 9100
+# 블로킹 읽기(BLOCK_MS)보다 길어야 한다.
+REDIS_TIMEOUT_SECONDS = 5
+
+REGISTRY = CollectorRegistry()
+WRITTEN = Counter(
+    "snip_click_writer_events_total",
+    "click-writer 가 처리한 이벤트 수 (saved: 저장, invalid: 형식 오류로 버림)",
+    ["result"],
+    registry=REGISTRY,
+)
+BATCH_FAILURES = Counter(
+    "snip_click_writer_batch_failures_total",
+    "DB 저장에 실패한 묶음 수 (이벤트는 pending 으로 남아 다시 처리된다)",
+    registry=REGISTRY,
+)
+BATCH_SECONDS = Histogram(
+    "snip_click_writer_batch_seconds",
+    "묶음 하나를 DB 에 저장하는 시간(초)",
+    registry=REGISTRY,
+)
+STREAM_LENGTH = Gauge(
+    "snip_click_stream_length",
+    "Stream 에 남은 이벤트 수 (저장 대기 + 처리 중)",
+    registry=REGISTRY,
+)
+STREAM_PENDING = Gauge(
+    "snip_click_stream_pending",
+    "읽었지만 아직 ACK 하지 않은 이벤트 수",
+    registry=REGISTRY,
+)
+
+
+def ensure_group(client) -> None:
+    """그룹이 없으면 만든다. id 0: 그룹이 생기기 전에 쌓인 이벤트도 처리한다."""
+    try:
+        client.xgroup_create(STREAM, GROUP, id="0", mkstream=True)
+    except Exception as exc:
+        if "BUSYGROUP" not in str(exc):
+            raise
+
+
+def _text(value) -> str:
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def process(client, session_factory, entries) -> int:
+    """(id, {field: value}) 목록을 저장하고 ACK 한다. 저장한 건수를 돌려준다.
+
+    DB 저장이 실패하면 예외를 그대로 올린다 (ACK 하지 않으므로 나중에 다시 처리된다).
+    """
+    rows, ids, invalid = [], [], []
+    for raw_id, fields in entries:
+        event_id = _text(raw_id)
+        try:
+            raw = fields.get(FIELD) if FIELD in fields else fields.get(FIELD.encode())
+            rows.append(decode(raw, event_id))
+            ids.append(event_id)
+        except (ValueError, KeyError, TypeError):
+            # 고칠 수 없는 이벤트는 다시 시도해도 같다. 기록만 남기고 버린다.
+            log.error("invalid click event dropped: id=%s fields=%r", event_id, fields)
+            invalid.append(event_id)
+
+    if rows:
+        started = time.perf_counter()
+        with session_factory() as db:
+            insert_clicks(db, rows)
+            db.commit()
+        BATCH_SECONDS.observe(time.perf_counter() - started)
+        WRITTEN.labels("saved").inc(len(rows))
+    if invalid:
+        WRITTEN.labels("invalid").inc(len(invalid))
+
+    done = ids + invalid
+    if done:
+        # 처리한 이벤트는 지운다. 남겨 두면 Stream 이 계속 자라 메모리를 차지한다.
+        pipe = client.pipeline(transaction=False)
+        pipe.xack(STREAM, GROUP, *done)
+        pipe.xdel(STREAM, *done)
+        pipe.execute()
+    return len(rows)
+
+
+def update_stats(client) -> None:
+    STREAM_LENGTH.set(client.xlen(STREAM))
+    STREAM_PENDING.set(client.xpending(STREAM, GROUP)["pending"])
+
+
+class Writer:
+    def __init__(self, client, session_factory, consumer: str, clock=time.monotonic):
+        self.client = client
+        self.session_factory = session_factory
+        self.consumer = consumer
+        self.clock = clock
+        self.stopping = False
+        self._next_claim = 0.0
+        self._next_stats = 0.0
+
+    def step(self) -> None:
+        """한 번 읽고 저장한다. 예외는 run() 이 받아 잠시 쉬었다 다시 한다."""
+        now = self.clock()
+        if now >= self._next_claim:
+            self._next_claim = now + CLAIM_EVERY_SECONDS
+            # 죽은 writer 가 들고 있던 이벤트를 가져온다.
+            _, claimed, *_ = self.client.xautoclaim(
+                STREAM, GROUP, self.consumer, CLAIM_IDLE_MS, start_id="0-0", count=BATCH_SIZE
+            )
+            if claimed:
+                log.info("reclaimed %d pending click events", len(claimed))
+                process(self.client, self.session_factory, claimed)
+        if now >= self._next_stats:
+            self._next_stats = now + STATS_EVERY_SECONDS
+            update_stats(self.client)
+
+        resp = self.client.xreadgroup(
+            GROUP, self.consumer, {STREAM: ">"}, count=BATCH_SIZE, block=BLOCK_MS
+        )
+        for _stream, entries in resp or []:
+            process(self.client, self.session_factory, entries)
+
+    def run(self) -> None:
+        ensure_group(self.client)
+        log.info("click writer started: consumer=%s stream=%s", self.consumer, STREAM)
+        failing = False
+        while not self.stopping:
+            try:
+                self.step()
+                if failing:
+                    log.info("click writer recovered")
+                    failing = False
+            except Exception:
+                BATCH_FAILURES.inc()
+                if not failing:
+                    log.exception("click writer step failed, retrying")
+                    failing = True
+                time.sleep(1)
+        log.info("click writer stopped")
+
+
+def main() -> None:
+    settings = get_settings()
+    setup_logging(settings.log_format, settings.log_level)
+
+    from app.core.db import SessionLocal
+    from app.core.redis import make_redis
+
+    client = make_redis(settings, timeout=REDIS_TIMEOUT_SECONDS)
+    if client is None:
+        raise SystemExit("Redis 설정(REDIS_SENTINELS 또는 REDIS_URL)이 없습니다.")
+    start_http_server(METRICS_PORT, registry=REGISTRY)
+    writer = Writer(client, SessionLocal, consumer=os.environ.get("HOSTNAME", "click-writer"))
+
+    def stop(*_):
+        # 지금 묶음까지 마치고 끝낸다 (최대 BLOCK_MS 기다림).
+        writer.stopping = True
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    writer.run()
+
+
+if __name__ == "__main__":
+    main()

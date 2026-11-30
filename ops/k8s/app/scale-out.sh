@@ -46,6 +46,7 @@ kubectl apply -f "$RENDERED"
 log "롤아웃 대기"
 k rollout status sts/snip-redis --timeout=300s
 k rollout status deploy/snip-api --timeout=600s
+k rollout status deploy/snip-click-writer --timeout=300s
 # Gateway 의 nginx 는 컨트롤러가 만든다. 생길 때까지 잠깐 걸린다.
 for _ in $(seq 1 30); do k get deploy/snip-gateway-nginx >/dev/null 2>&1 && break; sleep 2; done
 k rollout status deploy/snip-gateway-nginx --timeout=180s

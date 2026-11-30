@@ -12,6 +12,7 @@ from app.core.db import DbSession, SessionFactory
 from app.models import Url
 from app.schemas.link import CODE_PATTERN
 from app.services import clicks as click_service
+from app.services.click_queue import ClickQueueDep
 from app.services.links import link_status
 
 router = APIRouter(tags=["redirect"])
@@ -80,6 +81,7 @@ def redirect(
     db: DbSession,
     session_factory: SessionFactory,
     cache: LinkCacheDep,
+    click_queue: ClickQueueDep,
 ):
     # 클릭 시각은 저장 시점이 아니라 요청이 들어온 시점으로 기록한다.
     clicked_at = datetime.now(UTC).replace(tzinfo=None)
@@ -120,5 +122,6 @@ def redirect(
             ip=request.client.host if request.client else "",
             user_agent=request.headers.get("user-agent", ""),
             referer=request.headers.get("referer"),
+            queue=click_queue,
         )
     return RedirectResponse(url.original_url, status_code=302, headers=_NO_STORE)

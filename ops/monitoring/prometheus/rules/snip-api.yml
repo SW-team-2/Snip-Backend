@@ -77,3 +77,18 @@ groups:
           summary: "방문 기록(클릭)이 저장되지 않고 있습니다 (최근 5분 {{ $value | humanize }}건 실패)"
           description: "리다이렉트는 성공했지만 클릭 이벤트가 DB 에 저장되지 않고 있습니다. 통계가 누락됩니다."
           runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipclickrecordfailures
+
+      - alert: SnipClickBacklog
+        # 클릭은 Redis Stream 에 쌓였다가 click-writer 가 1초마다 저장한다. 계속 쌓이기만 하면
+        # writer 가 멈췄거나 DB 쓰기가 실패하는 중이다. 리다이렉트는 정상이지만 통계가 늦어지고,
+        # Redis 메모리가 차면 클릭을 DB 에 바로 저장하는 방식으로 넘어간다.
+        expr: max(snip_click_stream_length{job="snip-click-writer"}) > 5000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          title: "방문 기록 저장 지연"
+          summary: "저장되지 않은 방문 기록이 {{ $value | humanize }}건 쌓여 있습니다"
+          description: "클릭 큐(Redis Stream snip:clicks)에 5분 넘게 5000건 이상 남아 있습니다. click-writer Pod 상태와 DB 쓰기 오류를 확인하세요."
+          runbook_url: https://github.com/SW-team-2/Snip-Backend/blob/main/ops/monitoring/RUNBOOK.md#snipclickbacklog
+

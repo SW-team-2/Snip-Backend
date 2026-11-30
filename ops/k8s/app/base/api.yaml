@@ -17,6 +17,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: snip-api
+  labels:
+    snip.io/backend-image: "true"   # Jenkins · deployctl 이 click-writer 와 함께 이미지를 바꾼다
 spec:
   replicas: 1
   revisionHistoryLimit: 5
@@ -75,6 +77,10 @@ spec:
             # 같은 namespace 의 Redis Sentinel (redis.yaml). env 가 envFrom(snip-env)보다 우선한다.
             - name: REDIS_SENTINELS
               value: snip-redis-sentinel:26379
+            # 클릭은 Redis Stream 에 넣고 click-writer 가 묶어서 저장한다 (Write-behind).
+            # 큐에 넣지 못하면 DB 에 바로 저장한다. 끄려면 direct.
+            - name: CLICK_WRITE_MODE
+              value: stream
             # Gateway(nginx)가 붙인 X-Forwarded-For 를 믿을 주소: Pod 대역(Calico 10.244.0.0/16).
             # uvicorn 이 직접 읽는 환경변수다. 없으면 모든 방문자가 nginx IP 하나로 보인다.
             - name: FORWARDED_ALLOW_IPS

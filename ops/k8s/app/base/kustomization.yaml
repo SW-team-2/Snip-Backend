@@ -9,5 +9,6 @@ resources:
   - db.yaml
   - api.yaml
   - redis.yaml
+  - click-writer.yaml
   - gateway.yaml
   - web.yaml

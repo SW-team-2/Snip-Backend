@@ -40,7 +40,11 @@ class Click(Base):
     device = Column(String(20), nullable=True)
     browser = Column(String(30), nullable=True)
     visitor_hash = Column(String(64), nullable=True)
+    # Write-behind(Redis Stream) 로 들어온 클릭의 Stream ID. 같은 이벤트가 두 번 저장되지 않게 한다.
+    # 큐를 거치지 않고 바로 저장한 클릭은 NULL (UNIQUE 는 NULL 끼리 겹쳐도 된다).
+    event_id = Column(String(32), nullable=True)
 
     __table_args__ = (
         Index("ix_clicks_url_id_clicked_at", "url_id", "clicked_at"),
+        Index("ux_clicks_event_id", "event_id", unique=True),
     )

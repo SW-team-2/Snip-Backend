@@ -30,6 +30,10 @@ class Settings(BaseSettings):
     redis_master_name: str = "snip"
     redis_url: str = ""
     redirect_cache_seconds: int = 300
+    # 클릭 저장 방식. direct: 리다이렉트마다 DB 에 INSERT / stream: Redis Stream 에 넣고
+    # click-writer 가 묶어서 저장 (Write-behind, app/services/click_queue.py).
+    # stream 은 Redis 가 필요하다.
+    click_write_mode: Literal["direct", "stream"] = "direct"
 
     @property
     def cors_origin_list(self) -> list[str]:
