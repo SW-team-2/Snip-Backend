@@ -9,4 +9,5 @@ resources:
   - db.yaml
   - api.yaml
   - redis.yaml
+  - gateway.yaml
   - web.yaml

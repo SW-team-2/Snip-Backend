@@ -12,10 +12,11 @@ images:
     newTag: prod-3
 # 운영 호스트 포트. cutover.sh prod 로 처음 적용한다 (그 전에는 기존 snip-api/snip-web 가 쓰는 중).
 patches:
-  - target: {kind: Service, name: snip-api}
+  # 사용자가 들어오는 호스트 포트는 Gateway(nginx)가 받는다 (base/gateway.yaml).
+  - target: {kind: NginxProxy, name: snip-gateway}
     patch: |-
       - op: replace
-        path: /spec/ports/0/nodePort
+        path: /spec/kubernetes/service/nodePorts/0/port
         value: 5001
   - target: {kind: Service, name: snip-web}
     patch: |-

@@ -2,16 +2,16 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: snip-api                  # Prometheus target: snip-api.<namespace>.svc:8000
+  name: snip-api
 spec:
-  type: NodePort
+  # 밖에서는 Gateway(gateway.yaml)로만 들어온다. 호스트 포트는 Gateway 가 가진다.
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: snip-api
   ports:
     - name: http
       port: 8000
       targetPort: http
-      nodePort: 30800             # overlays 에서 환경별 호스트 포트로 덮어쓴다
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -31,6 +31,14 @@ spec:
       labels:
         app.kubernetes.io/name: snip-api
     spec:
+      # 컨트롤 플레인(sogang004)에는 Gateway · 모니터링이 돈다. 워커가 있으면 워커에 둔다.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
       # Pod 를 노드마다 고르게 나눈다. 노드가 모자라면(단일 노드 등) 그래도 띄운다.
       topologySpreadConstraints:
         - maxSkew: 1
@@ -67,6 +75,10 @@ spec:
             # 같은 namespace 의 Redis (redis.yaml). env 가 envFrom(snip-env)보다 우선한다.
             - name: REDIS_URL
               value: redis://snip-redis:6379/0
+            # Gateway(nginx)가 붙인 X-Forwarded-For 를 믿을 주소: Pod 대역(Calico 10.244.0.0/16).
+            # uvicorn 이 직접 읽는 환경변수다. 없으면 모든 방문자가 nginx IP 하나로 보인다.
+            - name: FORWARDED_ALLOW_IPS
+              value: 10.244.0.0/16
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: {drop: [ALL]}

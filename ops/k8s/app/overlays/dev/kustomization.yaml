@@ -12,10 +12,11 @@ images:
     newTag: dev-21
 # 개발 호스트 포트 (Tailscale Funnel :8443 → 127.0.0.1:5003). cutover.sh dev 로 처음 적용한다.
 patches:
-  - target: {kind: Service, name: snip-api}
+  # 사용자가 들어오는 호스트 포트는 Gateway(nginx)가 받는다 (base/gateway.yaml).
+  - target: {kind: NginxProxy, name: snip-gateway}
     patch: |-
       - op: replace
-        path: /spec/ports/0/nodePort
+        path: /spec/kubernetes/service/nodePorts/0/port
         value: 5003
   - target: {kind: Service, name: snip-web}
     patch: |-
