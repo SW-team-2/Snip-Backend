@@ -126,6 +126,25 @@ cd ci && pip install -r requirements-dev.txt && python -m pytest -q
 ruff check app tests ci
 ```
 
+### 6. Mutation test (mutmut, 선택)
+
+코드를 일부러 바꾼 변이(mutant)를 만들어 기존 테스트가 잡는지(killed) 놓치는지(survived) 측정합니다.
+대상과 설정은 `pyproject.toml` 의 `[tool.mutmut]` (services · schemas). mutmut 은 Windows 를 지원하지 않아 WSL · Linux 에서 실행합니다.
+
+```bash
+# WSL (Ubuntu) 에서, 저장소 폴더 기준
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+TZ=UTC HYPOTHESIS_PROFILE=mutmut mutmut run --max-children 8   # 결과는 mutants/ (gitignore)
+mutmut results            # 살아남은 변이 목록
+mutmut show <변이 이름>    # 변이 내용 (diff)
+```
+
+- `TZ=UTC`: 운영 컨테이너와 같은 시간대. 시스템 시간대가 KST 면 시간대 관련 변이를 잡지 못합니다.
+- `HYPOTHESIS_PROFILE=mutmut`: property test 예제를 고정해 실행마다 결과가 흔들리지 않게 합니다.
+- 스펙 퍼징(`tests/test_api_fuzz.py`) 은 mutmut 실행에서 제외합니다.
+- Jenkins: push 마다 돌리지 않고 수동 Job(`ci/Jenkinsfile.mutmut`) 으로 실행합니다.
+
 <br>
 
 ## 📖 API 명세
