@@ -32,6 +32,18 @@ def create_runner_app(token: str, deployctl: Deployctl, secret: bytes, nonces: N
     return BearerAuthMiddleware(mcp_app, token)
 
 
+def deploy_runtime(deploy_dir: Path) -> str:
+    """배포 폴더 .env 의 DEPLOY_RUNTIME (없으면 compose). deployctl.sh 와 같은 기준이다."""
+    try:
+        lines = (deploy_dir / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return "compose"
+    for line in lines:
+        if line.startswith("DEPLOY_RUNTIME="):
+            return line.split("=", 1)[1].strip().strip("\"'") or "compose"
+    return "compose"
+
+
 def preflight(script: str, nonce_file: str) -> list[str]:
     """시작 전에 권한·경로를 확인한다. 문제를 모두 모아서 돌려준다 (실제 롤백 때 처음 알게 되지 않도록)."""
     problems: list[str] = []
@@ -51,7 +63,12 @@ def preflight(script: str, nonce_file: str) -> list[str]:
     nonce_dir = Path(nonce_file).parent
     if not os.access(nonce_dir, os.W_OK):
         problems.append(f"승인 기록 폴더에 쓸 수 없습니다: {nonce_dir}")
-    if shutil.which("docker") is None:
+    runtime = deploy_runtime(deploy_dir)
+    if runtime == "k8s":
+        # 쿠버네티스 모드에서는 docker.sock 을 마운트하지 않는다. kubectl 만 확인한다.
+        if not os.environ.get("KUBECONFIG", "").strip():
+            problems.append("배포 폴더 .env 가 DEPLOY_RUNTIME=k8s 인데 KUBECONFIG 가 없습니다")
+    elif shutil.which("docker") is None:
         problems.append("docker CLI 가 없습니다 (이미지 빌드 확인)")
     else:
         try:
@@ -63,7 +80,7 @@ def preflight(script: str, nonce_file: str) -> list[str]:
             )
         except (subprocess.SubprocessError, OSError):
             problems.append(
-                "Docker 데몬에 접근하지 못했습니다 (docker.sock 마운트와 DOCKER_GID 확인)"
+                "Docker 데몬에 접근하지 못했습니다 (compose 모드: docker.sock 마운트와 DOCKER_GID 확인)"
             )
     # 쿠버네티스 모드(배포 폴더 .env 의 DEPLOY_RUNTIME=k8s)에서 deployctl.sh 는 kubectl 을 쓴다.
     # KUBECONFIG 를 주면 kubectl 과 권한(snip-api Deployment 조회)까지 확인한다.

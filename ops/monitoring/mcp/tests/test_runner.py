@@ -345,3 +345,44 @@ def test_preflight_skips_kubectl_without_kubeconfig(tmp_path, monkeypatch):
     monkeypatch.delenv("KUBECONFIG", raising=False)
     problems = preflight(str(script), str(tmp_path / "used.jsonl"))
     assert not any("kubectl" in p or "KUBECONFIG" in p for p in problems)
+
+
+def _k8s_deploy_dir(tmp_path):
+    script = tmp_path / "deployctl.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    (tmp_path / ".env").write_text("APP_IMAGE=x\nDEPLOY_RUNTIME=k8s\nK8S_NAMESPACE=snip-prod\n")
+    return script
+
+
+def test_preflight_k8s_mode_does_not_need_docker(tmp_path, monkeypatch):
+    script = _k8s_deploy_dir(tmp_path)
+    kubeconfig = tmp_path / "kubeconfig"
+    kubeconfig.write_text("x")
+    monkeypatch.setenv("KUBECONFIG", str(kubeconfig))
+    # docker CLI 도 데몬도 없다 (docker.sock 미마운트)
+    monkeypatch.setattr(
+        "snip_ops_mcp.runner_app.shutil.which",
+        lambda c: "/usr/bin/kubectl" if c == "kubectl" else None,
+    )
+    monkeypatch.setattr("snip_ops_mcp.runner_app.subprocess.run", lambda *a, **k: None)
+    assert preflight(str(script), str(tmp_path / "used.jsonl")) == []
+
+
+def test_preflight_k8s_mode_requires_kubeconfig(tmp_path, monkeypatch):
+    script = _k8s_deploy_dir(tmp_path)
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+    problems = preflight(str(script), str(tmp_path / "used.jsonl"))
+    assert any("KUBECONFIG 가 없습니다" in p for p in problems)
+    assert not any("Docker" in p or "docker" in p for p in problems)
+
+
+def test_preflight_compose_mode_still_checks_docker(tmp_path, monkeypatch):
+    script = tmp_path / "deployctl.sh"
+    script.write_text("#!/bin/sh\n")
+    script.chmod(0o755)
+    (tmp_path / ".env").write_text("DEPLOY_RUNTIME=compose\n")
+    monkeypatch.delenv("KUBECONFIG", raising=False)
+    monkeypatch.setattr("snip_ops_mcp.runner_app.shutil.which", lambda _: None)
+    problems = preflight(str(script), str(tmp_path / "used.jsonl"))
+    assert any("docker CLI 가 없습니다" in p for p in problems)

@@ -48,7 +48,7 @@ AI 에이전트(#29) ──HTTP + Bearer 토큰──▶ snip-ops-mcp ──▶ 
 ```
 snip-ops-agent ──ops-exec(internal)── Bearer 토큰 + 승인 토큰 ──▶ snip-ops-runner
                                                                   └─ deployctl.sh rollback (#27, 셸 없이 argv 로)
-                                                                       └─ docker.sock → docker compose up -d --no-deps fastapi-app
+                                                                       └─ kubectl set image (snip-prod/snip-api 만, ops/k8s/ops-access)
 ```
 
 | 도구 | 입력 | 동작 |
@@ -69,15 +69,15 @@ snip-ops-agent ──ops-exec(internal)── Bearer 토큰 + 승인 토큰 ─�
 - `dry_run=true` 는 아무것도 바꾸지 않으므로 토큰 없이 허용한다 (승인 버튼을 띄우기 전 사전 검사).
 - 한 번에 1건만 실행한다. 진행 중이면 거부. `deployctl.sh` 의 잠금 대기는 60초(`ROLLBACK_LOCK_WAIT`)로 줄여 Jenkins 배포 중이면 빨리 실패한다.
 - 600초(`ROLLBACK_TIMEOUT_SECONDS`) 안에 끝나지 않으면 `timeout` 을 돌려주되 **프로세스는 죽이지 않는다**(되돌리기 단계가 끊기지 않도록). 끝날 때까지 다음 롤백은 막힌다.
-- 시작할 때 `deployctl.sh` 경로 · 실행 권한, 배포 폴더 쓰기 권한, Docker 데몬 접근을 확인하고, 하나라도 안 되면 이유를 모두 남기고 멈춘다.
+- 시작할 때 `deployctl.sh` 경로 · 실행 권한, 배포 폴더 쓰기 권한, 그리고 배포 폴더 `.env` 의 `DEPLOY_RUNTIME` 에 따라 kubectl 권한(k8s) 또는 Docker 데몬 접근(compose)을 확인하고, 하나라도 안 되면 이유를 모두 남기고 멈춘다.
 - 요청 · 거부 · 결과는 `audit: {...}` 로그로 남는다 (`docker logs snip-ops-runner | grep audit`).
 
 | 장치 | 내용 |
 | --- | --- |
 | 네트워크 | 호스트 포트 없음. `ops-exec`(internal) 네트워크에 에이전트와 둘만 있다. 모니터링 네트워크에도 붙지 않는다 |
-| 실행 사용자 | 배포 폴더 소유자 UID/GID(`OPS_RUNNER_UID/GID`) + docker 그룹. root 로 돌지 않고, `.env` · 이력 파일 소유자가 바뀌지 않는다 |
+| 실행 사용자 | 배포 폴더 소유자 UID/GID(`OPS_RUNNER_UID/GID`). docker 그룹은 주지 않는다. root 로 돌지 않고, `.env` · 이력 파일 소유자가 바뀌지 않는다 |
 | 컨테이너 | `read_only` 루트 파일시스템, `cap_drop: ALL`, `no-new-privileges` |
-| 남은 위험 | docker.sock 은 호스트 root 와 같은 권한이다. 이 컨테이너가 뚫리면 호스트가 뚫린다. 그래서 도구 하나 · 내부 네트워크 · 토큰 2중 확인으로 진입점을 좁혔다 |
+| 남은 위험 | 이 컨테이너가 뚫리면 snip-prod 의 snip-api 이미지를 바꾸고 snip-db-0 에서 명령을 실행할 수 있다 (RBAC 범위). docker.sock 이 없어 호스트 root 권한은 없다. 도구 하나 · 내부 네트워크 · 토큰 2중 확인으로 진입점을 좁혔다 |
 
 ## 점검
 

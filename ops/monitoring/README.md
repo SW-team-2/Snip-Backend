@@ -160,7 +160,6 @@ cat >> .env <<EOF
 SNIP_DEPLOY_DIR=$(cd ~/snip-backend && pwd)
 OPS_RUNNER_UID=$(stat -c %u ~/snip-backend)
 OPS_RUNNER_GID=$(stat -c %g ~/snip-backend)
-DOCKER_GID=$(stat -c %g /var/run/docker.sock)
 EOF
 
 # 4) agent.env 에 승인 역할 ID 추가
@@ -174,7 +173,7 @@ docker exec snip-ops-agent python -c "import urllib.request; print(urllib.reques
 #   → "approval_gateway":"connected"
 
 # 6) 실행 서버 권한 확인 (아무것도 바꾸지 않는 사전 검사). 이력에서 직전 deploy 태그를 골라 dry-run 한다.
-#    잠금 파일 · docker compose · DB 리비전 조회가 실행 서버 사용자로 되는지 확인된다.
+#    잠금 파일 · kubectl(set image 권한) · DB 리비전 조회가 실행 서버 사용자로 되는지 확인된다.
 docker exec snip-ops-runner sh -c '"$DEPLOYCTL" history 3'
 docker exec snip-ops-runner sh -c '"$DEPLOYCTL" rollback <직전 태그> --dry-run'   # "검사를 모두 통과했습니다"
 ls -l ~/snip-backend/.env ~/snip-backend/.deploy.lock                           # 소유자가 그대로인지
@@ -182,7 +181,8 @@ ls -l ~/snip-backend/.env ~/snip-backend/.deploy.lock                           
 
 > 끝까지 확인(실제 롤백 승인)은 운영을 바꾸므로 #31 시나리오에서 팀 공지 후 진행한다.
 >
-> `docker.sock` 은 호스트 root 와 같은 권한이다. 실행 서버는 호스트 포트 없이 에이전트만 있는 내부 네트워크(`ops-exec`)에 두고,
+> 운영이 쿠버네티스로 옮겨져 실행 서버에는 `docker.sock` 을 주지 않는다. snip-prod 안의 롤백에 필요한 권한(`ops/k8s/ops-access/rbac.yaml`)만 있다.
+> 실행 서버는 호스트 포트 없이 에이전트만 있는 내부 네트워크(`ops-exec`)에 두고,
 > Bearer 토큰과 서명된 일회용 승인 토큰을 모두 확인한 뒤에만 `deployctl.sh` 를 (셸 없이) 실행한다.
 
 ## 확인

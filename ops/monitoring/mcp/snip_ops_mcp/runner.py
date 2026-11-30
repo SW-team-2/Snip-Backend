@@ -1,7 +1,7 @@
 """롤백 실행 MCP 서버 (#30). 도구는 rollback_deployment 하나뿐이다.
 
 읽기 전용 도구 4종(server.py, snip-ops-mcp)과 다른 컨테이너(snip-ops-runner)로 띄운다.
-이 서버만 docker.sock 쓰기 권한과 운영 배포 폴더를 가진다.
+이 서버만 운영 배포 폴더와 snip-prod 롤백 권한(ops/k8s/ops-access)을 가진다.
 
   snip-ops-agent ──Bearer 토큰 + 승인 토큰──▶ snip-ops-runner ──▶ deployctl.sh rollback (#27)
 
