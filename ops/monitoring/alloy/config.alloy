@@ -1,4 +1,4 @@
-// 운영 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다.
+// 운영 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다. docker compose 와 쿠버네티스 Pod 로그를 모두 지원한다.
 // 팀 서버는 공용이므로 다른 컨테이너 로그는 수집하지 않는다.
 
 discovery.docker "containers" {
@@ -32,6 +32,50 @@ loki.source.docker "snip" {
   targets          = discovery.relabel.snip.output
   forward_to       = [loki.process.snip.receiver]
   refresh_interval = "10s"
+}
+
+// ── 쿠버네티스 (운영 전환 후) ─────────────────────────────────────────────
+// kubelet 이 남기는 Pod 로그 파일: /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
+// SNIP_K8S_NAMESPACE(.env) 의 snip-api · snip-db 컨테이너만 읽는다. 기본값 none 이면 아무 파일도 맞지 않는다.
+local.file_match "k8s" {
+  path_targets = [
+    {"__path__" = "/var/log/pods/" + sys.env("SNIP_K8S_NAMESPACE") + "_*/snip-api/*.log"},
+    {"__path__" = "/var/log/pods/" + sys.env("SNIP_K8S_NAMESPACE") + "_*/snip-db/*.log"},
+  ]
+  sync_period = "10s"
+}
+
+discovery.relabel "k8s" {
+  targets = local.file_match.k8s.targets
+
+  // 경로의 컨테이너 이름을 docker 와 같은 container 라벨로 쓴다 (대시보드·MCP 쿼리 그대로)
+  rule {
+    source_labels = ["__path__"]
+    regex         = "/var/log/pods/[^/]+/([^/]+)/[^/]+"
+    target_label  = "container"
+  }
+
+  rule {
+    target_label = "env"
+    replacement  = "prod"
+  }
+}
+
+loki.source.file "k8s" {
+  targets    = discovery.relabel.k8s.output
+  forward_to = [loki.process.k8s.receiver]
+}
+
+// CRI 로그 형식("<시각> stdout F <본문>")을 벗겨 docker 로그와 같은 본문만 남긴다.
+// kubelet readinessProbe 가 5초마다 부르는 GET /healthz 200 은 버린다 (docker 시절에는 없던 줄).
+loki.process "k8s" {
+  forward_to = [loki.process.snip.receiver]
+
+  stage.cri { }
+
+  stage.drop {
+    expression = "\"path\": \"/healthz\".*\"status\": 200"
+  }
 }
 
 // snip-api 로그는 한 줄에 JSON 하나다 (app/core/logging.py).

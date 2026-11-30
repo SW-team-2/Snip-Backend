@@ -20,3 +20,8 @@ coverage.xml
 .scannerwork/
 loadtest/
 ops/
+ci/
+ci.log
+ci-failure.log
+ci.passed
+analysis.json

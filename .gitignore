@@ -40,3 +40,9 @@ Thumbs.db
 
 # k6 부하테스트 결과
 loadtest/results/
+
+# CI 실패 분석 (#36) 작업 파일
+ci.log
+ci-failure.log
+ci.passed
+analysis.json

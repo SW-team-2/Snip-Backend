@@ -1,4 +1,4 @@
-"""MCP 도구가 조회하는 대상(Docker · Loki · Prometheus · 배포 이력 파일).
+"""MCP 도구가 조회하는 대상(Docker 또는 Kubernetes · Loki · Prometheus · 배포 이력 파일).
 
 모두 읽기 전용이다. 실패는 BackendError 로 올리고, 도구 쪽에서 MCP 실패 결과로 바꾼다.
 """
@@ -48,6 +48,86 @@ class Docker:
         if res.status_code >= 400:
             raise BackendError(f"Docker 가 {res.status_code} 를 응답했습니다: {res.text[:200]}")
         return res.json()
+
+
+class Kubernetes:
+    """쿠버네티스 API 에서 snip-api · snip-db Pod 를 읽어 Docker inspect 와 같은 모양으로 돌려준다.
+
+    도구(server.py)는 Docker 와 Kubernetes 를 구분하지 않는다. ServiceAccount 권한은
+    해당 namespace 의 pods get/list 뿐이다 (ops/k8s/ops-access).
+    snip-api 는 Deployment 의 Pod 중 Ready 인 것(없으면 가장 최근 것), snip-db 는 snip-db-0 이다.
+    """
+
+    def __init__(self, client: httpx2.AsyncClient, base_url: str, namespace: str, token: str):
+        self.client = client
+        self.base_url = base_url.rstrip("/")
+        self.namespace = namespace
+        self.headers = {"Authorization": f"Bearer {token}"}
+
+    async def _get(self, path: str, **params: Any) -> dict[str, Any] | None:
+        url = f"{self.base_url}/api/v1/namespaces/{self.namespace}/{path}"
+        try:
+            res = await self.client.get(url, params=params or None, headers=self.headers)
+        except httpx2.HTTPError as exc:
+            raise BackendError(f"Kubernetes API 에 연결하지 못했습니다: {type(exc).__name__}") from exc
+        if res.status_code == 404:
+            return None
+        if res.status_code >= 400:
+            raise BackendError(f"Kubernetes API 가 {res.status_code} 를 응답했습니다: {res.text[:200]}")
+        return res.json()
+
+    async def _pod(self, name: str) -> dict[str, Any] | None:
+        if name == "snip-db":
+            return await self._get("pods/snip-db-0")
+        body = await self._get("pods", labelSelector=f"app.kubernetes.io/name={name}")
+        pods = [p for p in (body or {}).get("items", []) if not p["metadata"].get("deletionTimestamp")]
+        if not pods:
+            return None
+
+        def ready(p: dict[str, Any]) -> bool:
+            return any(
+                c.get("type") == "Ready" and c.get("status") == "True"
+                for c in p.get("status", {}).get("conditions", [])
+            )
+
+        pods.sort(key=lambda p: (ready(p), p["metadata"].get("creationTimestamp", "")), reverse=True)
+        return pods[0]
+
+    async def inspect(self, name: str) -> dict[str, Any] | None:
+        if name not in TARGET_CONTAINERS:
+            raise BackendError(f"조회할 수 없는 컨테이너입니다: {name}")
+        pod = await self._pod(name)
+        if pod is None:
+            return None
+        spec = next((c for c in pod["spec"]["containers"] if c["name"] == name), pod["spec"]["containers"][0])
+        cs = next(
+            (c for c in pod.get("status", {}).get("containerStatuses", []) if c["name"] == spec["name"]),
+            {},
+        )
+        state = cs.get("state", {})
+        last = cs.get("lastState", {}).get("terminated") or {}
+        if "running" in state:
+            status, started = "running", state["running"].get("startedAt")
+        elif "terminated" in state:
+            status, started = "exited", state["terminated"].get("startedAt")
+            last = state["terminated"]
+        else:
+            # waiting: CrashLoopBackOff 이면 재시작 반복, 그 밖(ContainerCreating 등)은 생성 중
+            reason = state.get("waiting", {}).get("reason", "")
+            status, started = ("restarting" if reason == "CrashLoopBackOff" else "created"), None
+        return {
+            "Name": f"/{name}",
+            "RestartCount": cs.get("restartCount", 0),
+            "State": {
+                "Status": status,
+                "Health": {"Status": "healthy" if cs.get("ready") else "unhealthy"},
+                "StartedAt": started,
+                "ExitCode": last.get("exitCode"),
+                "OOMKilled": last.get("reason") == "OOMKilled",
+            },
+            "Config": {"Image": spec.get("image", "")},
+            "Pod": pod["metadata"]["name"],
+        }
 
 
 class Loki:

@@ -1,0 +1,75 @@
+# FastAPI 백엔드. 마이그레이션(alembic upgrade head)은 initContainer 가 앱보다 먼저 실행한다.
+apiVersion: v1
+kind: Service
+metadata:
+  name: snip-api                  # Prometheus target: snip-api.<namespace>.svc:8000
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: snip-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+      nodePort: 30800             # overlays 에서 환경별 호스트 포트로 덮어쓴다
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snip-api
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # 새 Pod 가 Ready 가 된 뒤에 기존 Pod 를 내린다
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001          # 이미지의 appuser
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets:
+        - name: dockerhub        # make-pull-secret.sh 로 생성
+      initContainers:
+        - name: migrate
+          image: hjkim18/snip-backend:latest   # overlays 의 images 로 태그 고정
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef: {name: snip-env}
+          securityContext:
+            allowPrivilegeEscalation: false   # compose 의 no-new-privileges
+            capabilities: {drop: [ALL]}       # compose 의 cap_drop: ALL
+      containers:
+        - name: snip-api                      # Loki/MCP 가 쓰는 container 라벨과 맞춘다
+          image: hjkim18/snip-backend:latest
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - secretRef: {name: snip-env}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          # /healthz 는 DB 까지 확인한다: 트래픽을 받을지(readiness)에만 쓰고,
+          # 재시작 판단(liveness)은 포트만 본다. DB 장애 때 API 가 계속 재시작되지 않게.
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {memory: 512Mi}

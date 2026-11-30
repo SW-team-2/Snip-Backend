@@ -54,6 +54,15 @@ def test_unknown_user_401(deps_client, user):
     assert res.json() == USER_REQUIRED
 
 
+# DB 정수(int4) 범위를 벗어난 id 는 없는 사용자와 같다. 조회하면 DB 오류로 500 이 났다.
+@pytest.mark.parametrize("value", ["0", "-1", "2147483648", "99999999999999999999"])
+def test_out_of_range_user_id_401(deps_client, user, value):
+    res = deps_client.get("/whoami", headers={"X-User-Id": value})
+
+    assert res.status_code == 401
+    assert res.json() == USER_REQUIRED
+
+
 @pytest.mark.parametrize("value", ["abc", "null", "undefined", "", "1.5", "7abc"])
 def test_non_integer_header_401(deps_client, user, value):
     res = deps_client.get("/whoami", headers={"X-User-Id": value})

@@ -147,6 +147,20 @@ def test_unknown_link_404(client, me):
     assert res.json() == LINK_NOT_FOUND
 
 
+# DB 정수(int4) 범위를 벗어난 linkId 는 없는 링크와 같다. 조회하면 DB 오류로 500 이 났다.
+@pytest.mark.parametrize("link_id", [0, -1, 2147483648, 99999999999999999999])
+def test_out_of_range_link_id_404(client, me, link_id):
+    res = delete(client, me, link_id)
+
+    assert res.status_code == 404
+    assert res.json() == LINK_NOT_FOUND
+
+    res = client.get(f"/api/links/{link_id}/analytics", headers={"X-User-Id": str(me.id)})
+
+    assert res.status_code == 404
+    assert res.json() == LINK_NOT_FOUND
+
+
 def test_delete_twice_404(client, db_session, me):
     url = make_url(db_session, me)
 

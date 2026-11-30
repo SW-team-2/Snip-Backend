@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: snip-dev
+  labels:
+    # 이 namespace 의 Pod 는 restricted 보안 기준을 지켜야 한다 (postgres 제외 → baseline)
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted

@@ -54,3 +54,16 @@ Jenkins 는 배포할 때마다 `.env` 를 Credentials 에서 새로 만든다. 
 | 1 | 실행 실패 — 잠금 대기 초과, 이미지 없음, 교체·헬스 체크 실패(원래 이미지로 복귀함) |
 | 2 | 잘못된 사용 — 이력에 없는 태그, 이미 실행 중인 태그 |
 | 3 | 마이그레이션 보호로 거부 |
+
+## 쿠버네티스 모드 (`DEPLOY_RUNTIME=k8s`)
+
+Jenkins 는 `.env` 에 `DEPLOY_RUNTIME`(`compose` 또는 `k8s`)과 `K8S_NAMESPACE`(`snip-dev`, `snip-prod`)를 함께 기록합니다. `k8s` 이면 deployctl 이 docker compose 대신 kubectl 을 씁니다. 명령, 이력 형식, 마이그레이션 보호, 잠금은 compose 모드와 같습니다.
+
+| 동작 | compose | k8s |
+|---|---|---|
+| 현재 이미지 | `.env` 의 `APP_IMAGE` | `deploy/snip-api` 의 `snip-api` 컨테이너 이미지 |
+| 이미지 교체 | `docker compose up -d --no-deps fastapi-app` | `kubectl set image deploy/snip-api migrate=… snip-api=…` |
+| 헬스 체크 | 컨테이너 안에서 `/healthz` 호출 | `kubectl rollout status` (readinessProbe 가 `/healthz` 확인) |
+| DB 리비전 | `docker compose exec db psql …` | `kubectl exec snip-db-0 -c snip-db -- psql …` |
+
+k8s 는 롤링 업데이트(`maxUnavailable: 0`)라서, 새 이미지가 Ready 가 되지 않으면 기존 Pod 가 계속 서비스하는 상태로 원래 이미지로 되돌립니다.

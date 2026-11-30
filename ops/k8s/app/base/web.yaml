@@ -1,0 +1,60 @@
+# Next.js 프론트엔드. API 주소(NEXT_PUBLIC_API_URL)는 이미지 빌드 때 들어가므로 런타임 설정이 없다.
+apiVersion: v1
+kind: Service
+metadata:
+  name: snip-web
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: snip-web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http
+      nodePort: 30300             # overlays 에서 환경별 호스트 포트로 덮어쓴다
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snip-web
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-web
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000           # 이미지의 node
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets:
+        - name: dockerhub        # make-pull-secret.sh 로 생성
+      containers:
+        - name: snip-web
+          image: hjkim18/snip-frontend:latest
+          ports:
+            - name: http
+              containerPort: 3000
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          readinessProbe:
+            httpGet: {path: /, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: {port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 384Mi}

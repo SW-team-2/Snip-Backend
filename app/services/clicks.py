@@ -2,8 +2,9 @@
 
 import hashlib
 import logging
-from datetime import datetime
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.orm import Session, sessionmaker
 from user_agents import parse as parse_user_agent
@@ -69,10 +70,17 @@ def referrer_host(referer: str | None) -> str | None:
 def week_salt(when: datetime) -> str:
     """주 단위로 교체되는 salt.
 
-    순 방문자를 주차별로 집계하므로(openapi.yaml v0.2) 동일인 판별 범위를 한 주로 제한한다.
+    순 방문자를 주차별로 집계하므로(openapi.yaml 공통 규칙) 동일인 판별 범위를 한 주로 제한한다.
     주가 바뀌면 같은 방문자도 다른 해시가 되어, 지난 주 방문자와 섞이지 않는다.
+
+    주의 경계는 집계와 같은 월요일 00:00 KST(표시 시간대)다. when(UTC) 의 ISO 주를 그대로 쓰면
+    salt 가 월요일 09:00 KST 에 바뀌어, 월요일 00~09시에 온 방문자가 그 주에 다시 오면
+    순 방문자 2명으로 집계된다.
     """
-    year, week, _ = when.isocalendar()
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=UTC)
+    local = when.astimezone(ZoneInfo(get_settings().tz_display))
+    year, week, _ = local.isocalendar()
     return f"{get_settings().visitor_hash_salt}:{year}-W{week:02d}"
 
 

@@ -65,6 +65,28 @@ def preflight(script: str, nonce_file: str) -> list[str]:
             problems.append(
                 "Docker 데몬에 접근하지 못했습니다 (docker.sock 마운트와 DOCKER_GID 확인)"
             )
+    # 쿠버네티스 모드(배포 폴더 .env 의 DEPLOY_RUNTIME=k8s)에서 deployctl.sh 는 kubectl 을 쓴다.
+    # KUBECONFIG 를 주면 kubectl 과 권한(snip-api Deployment 조회)까지 확인한다.
+    kubeconfig = os.environ.get("KUBECONFIG", "").strip()
+    if kubeconfig:
+        namespace = os.environ.get("K8S_NAMESPACE", "snip-prod")
+        if shutil.which("kubectl") is None:
+            problems.append("kubectl 이 없습니다 (호스트 /usr/bin/kubectl 마운트 확인)")
+        elif not Path(kubeconfig).is_file():
+            problems.append(f"KUBECONFIG 파일이 없습니다: {kubeconfig}")
+        else:
+            try:
+                subprocess.run(
+                    ["kubectl", "-n", namespace, "get", "deploy/snip-api", "-o", "name"],
+                    check=True,
+                    capture_output=True,
+                    timeout=15,
+                )
+            except (subprocess.SubprocessError, OSError):
+                problems.append(
+                    f"kubectl 로 {namespace}/snip-api 를 조회하지 못했습니다 "
+                    "(kubeconfig · ServiceAccount 권한 확인: ops/k8s/ops-access)"
+                )
     return problems
 
 
