@@ -1,4 +1,4 @@
-"""리다이렉트 조회 캐시 (Redis). REDIS_URL 이 비어 있으면 꺼지고 지금처럼 DB 만 쓴다.
+"""리다이렉트 조회 캐시 (Redis). Redis 설정이 없으면 꺼지고 지금처럼 DB 만 쓴다 (app/core/redis.py).
 
 리다이렉트(GET /{code})는 요청의 90% 를 차지하고, 매번 urls 를 코드로 조회한다.
 API Pod 가 여러 개여도 같은 Redis 를 보므로 삭제 즉시 모든 Pod 에서 캐시가 사라진다.
@@ -16,7 +16,6 @@ Redis 가 느리거나 죽어도 리다이렉트는 DB 로 계속 동작한다 (
 
 import json
 import logging
-import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -26,12 +25,11 @@ from fastapi import Depends
 
 from app.core.config import get_settings
 from app.core.metrics import REDIRECT_CACHE
+from app.core.redis import Backoff, make_redis, redis_enabled
 
 log = logging.getLogger("snip.cache")
 
 KEY_PREFIX = "snip:link:"
-# 같은 서버 안 네트워크라 정상이면 1ms 안쪽이다. 이보다 느리면 DB 로 가는 편이 낫다.
-SOCKET_TIMEOUT_SECONDS = 0.1
 RETRY_AFTER_SECONDS = 10.0
 
 
@@ -60,9 +58,7 @@ class LinkCache:
     ):
         self.client = client
         self.ttl = ttl_seconds
-        self.clock = clock
-        self._skip_until = 0.0
-        self._lock = threading.Lock()
+        self.backoff = Backoff(RETRY_AFTER_SECONDS, clock)
 
     def get(self, code: str) -> CachedLink | None:
         if self._skipping():
@@ -119,14 +115,11 @@ class LinkCache:
             self._failed("delete", exc)
 
     def _skipping(self) -> bool:
-        return self.clock() < self._skip_until
+        return self.backoff.active()
 
     def _failed(self, op: str, exc: Exception) -> None:
         REDIRECT_CACHE.labels("error").inc()
-        with self._lock:
-            first = not self._skipping()
-            self._skip_until = self.clock() + RETRY_AFTER_SECONDS
-        if first:
+        if self.backoff.trip():
             # 건너뛰는 동안에는 같은 경고를 반복해서 남기지 않는다.
             log.warning(
                 "redis %s failed, using DB only for %.0fs: %s: %s",
@@ -142,19 +135,12 @@ _cache_ready = False
 
 
 def get_link_cache() -> LinkCache | None:
-    """REDIS_URL 이 없으면 None (캐시 꺼짐). 처음 호출할 때 한 번만 만든다."""
+    """Redis 설정이 없으면 None (캐시 꺼짐). 처음 호출할 때 한 번만 만든다."""
     global _cache, _cache_ready
     if not _cache_ready:
         settings = get_settings()
-        if settings.redis_url:
-            import redis  # REDIS_URL 을 쓰는 환경에서만 필요하다
-
-            client = redis.Redis.from_url(
-                settings.redis_url,
-                socket_timeout=SOCKET_TIMEOUT_SECONDS,
-                socket_connect_timeout=SOCKET_TIMEOUT_SECONDS,
-            )
-            _cache = LinkCache(client, settings.redirect_cache_seconds)
+        if redis_enabled(settings):
+            _cache = LinkCache(make_redis(settings), settings.redirect_cache_seconds)
         _cache_ready = True
     return _cache
 

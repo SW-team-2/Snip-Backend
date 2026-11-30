@@ -24,7 +24,10 @@ class Settings(BaseSettings):
     summary_model: str = "claude-sonnet-5-5"
     # 같은 링크의 요약을 다시 만들지 않고 돌려주는 시간(초). 호출 비용을 줄인다.
     summary_cache_seconds: int = 1800
-    # 리다이렉트 조회 캐시(app/core/cache.py). 비워 두면 캐시 없이 DB 만 쓴다.
+    # Redis (app/core/redis.py). 둘 다 비워 두면 캐시 · 클릭 큐 없이 DB 만 쓴다.
+    # 쿠버네티스는 Sentinel(REDIS_SENTINELS), 로컬은 Redis 하나(REDIS_URL).
+    redis_sentinels: str = ""
+    redis_master_name: str = "snip"
     redis_url: str = ""
     redirect_cache_seconds: int = 300
 
