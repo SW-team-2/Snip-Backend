@@ -4,6 +4,7 @@
 base/                 db(StatefulSet+PVC), api(Deployment, initContainer 로 alembic), web(Deployment), Service
 overlays/dev/         namespace snip-dev,  NodePort 5003/5004
 overlays/prod/        namespace snip-prod, NodePort 5001/5002
+overlays/chaos/       namespace snip-chaos (장애 실험), prod 이미지 + 빈 DB, API NodePort 5005, web 은 ClusterIP
 cutover.sh            docker → k8s 전환 (기존 컨테이너 정지, DB 최종 복사, 호스트 포트 적용)
 make-secret.sh        서버 .env → Secret snip-env   (비밀값은 Git 에 두지 않는다)
 make-pull-secret.sh   서버 docker login → imagePullSecret dockerhub (hjkim18/snip-backend 가 비공개)

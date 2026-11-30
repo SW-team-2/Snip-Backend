@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# 장애 실험 환경. 운영과 같은 이미지로 띄우고 DB 는 비어 있는 상태에서 시작한다 (migrate 만 수행).
+namespace: snip-chaos
+resources:
+  - namespace.yaml
+  - ../../base
+images:
+  - name: hjkim18/snip-backend
+    newTag: prod-9
+  - name: hjkim18/snip-frontend
+    newTag: prod-4
+# API 호스트 포트 5005: 모니터링의 job snip-chaos-api 가 host.docker.internal:5005 로 수집한다.
+# web 은 외부에 열지 않는다 (ClusterIP).
+patches:
+  - target: {kind: Service, name: snip-api}
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/nodePort
+        value: 5005
+  - target: {kind: Service, name: snip-web}
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP
+      - op: remove
+        path: /spec/ports/0/nodePort
