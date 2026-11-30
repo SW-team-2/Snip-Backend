@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     summary_model: str = "claude-sonnet-5-5"
     # 같은 링크의 요약을 다시 만들지 않고 돌려주는 시간(초). 호출 비용을 줄인다.
     summary_cache_seconds: int = 1800
+    # 리다이렉트 조회 캐시(app/core/cache.py). 비워 두면 캐시 없이 DB 만 쓴다.
+    redis_url: str = ""
+    redirect_cache_seconds: int = 300
 
     @property
     def cors_origin_list(self) -> list[str]:

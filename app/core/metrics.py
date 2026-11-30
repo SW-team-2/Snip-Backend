@@ -63,6 +63,16 @@ CLICK_RECORD_FAILURES = Counter(
 )
 
 
+# 리다이렉트 캐시(app/core/cache.py) 결과. hit 비율로 캐시 효과를, error 로 Redis 장애를 본다.
+#   hit · miss · error(Redis 호출 실패) · skipped(실패 직후 Redis 를 건너뛴 요청)
+REDIRECT_CACHE = Counter(
+    "snip_redirect_cache_total",
+    "리다이렉트 캐시 조회 결과",
+    ["result"],
+    registry=REGISTRY,
+)
+
+
 def image_tag_of(image: str) -> str:
     """'hjkim18/snip-backend:prod-31' → 'prod-31'. 태그가 없으면 'unknown'.
 

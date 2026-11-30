@@ -7,6 +7,7 @@ from fastapi import APIRouter, BackgroundTasks, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import select
 
+from app.core.cache import CachedLink, LinkCacheDep
 from app.core.db import DbSession, SessionFactory
 from app.models import Url
 from app.schemas.link import CODE_PATTERN
@@ -78,6 +79,7 @@ def redirect(
     background_tasks: BackgroundTasks,
     db: DbSession,
     session_factory: SessionFactory,
+    cache: LinkCacheDep,
 ):
     # 클릭 시각은 저장 시점이 아니라 요청이 들어온 시점으로 기록한다.
     clicked_at = datetime.now(UTC).replace(tzinfo=None)
@@ -86,12 +88,23 @@ def redirect(
     if not CODE_PATTERN.fullmatch(code):
         return _not_found()
 
-    url = db.scalars(select(Url).where(Url.code == code)).first()
+    # 캐시에 있으면 DB 를 조회하지 않는다. 세션은 첫 질의 때 연결을 잡으므로 연결도 쓰지 않는다.
+    url = cache.get(code) if cache else None
     if url is None:
-        return _not_found()
+        row = db.scalars(select(Url).where(Url.code == code)).first()
+        if row is None:
+            return _not_found()
+        url = CachedLink(
+            id=row.id,
+            original_url=row.original_url,
+            expires_at=row.expires_at,
+            deleted=row.deleted_at is not None,
+        )
+        if cache:
+            cache.put(code, url)
     # 삭제된 링크는 "있었지만 지금은 없음" 이므로 만료와 같은 410 으로 안내한다.
     # (관리 API 는 존재 여부를 숨기려고 404 를 주지만, 방문자에게는 이유를 알려 주는 편이 낫다.)
-    if url.deleted_at is not None:
+    if url.deleted:
         return _deleted()
     if link_status(url) == "expired":
         return _expired()

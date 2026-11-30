@@ -8,6 +8,7 @@ alembic>=1.13
 user-agents>=2.2
 prometheus-client>=0.20
 anthropic>=2.8,<3.0
+redis>=5.0
 
 # dev
 pytest>=8.0
