@@ -1,7 +1,9 @@
 # 장애 실험 환경(snip-chaos) 알림 규칙 (#70, #81). 실험 스크립트는 ops/chaos/ 에 있다.
 # - 수집 대상은 job="snip-chaos-api" (#76). 운영 규칙(snip-api.yml)은 job="snip-api" 만 보므로 여기서 따로 둔다.
-# - 모든 규칙에 labels.namespace: snip-chaos 를 직접 붙인다. sum() 같은 집계는 결과에서 namespace 라벨을 지우는데,
-#   라벨이 없는 알림을 ops-agent 는 운영 알림으로 보고 롤백 버튼을 붙인다 (agent/snip_ops_agent/handlers.py).
+# - 집계는 sum by (namespace) 처럼 namespace 를 남긴다 (팀 합의). 수집 대상(#76)이 namespace="snip-chaos" 라벨을 붙인다.
+#   히스토그램은 sum by (le, namespace), 비율·and 는 on(namespace) 로 맞춘다.
+# - 그래도 labels.namespace: snip-chaos 를 규칙에 한 번 더 고정한다. 라벨이 없는 알림을 ops-agent 는 운영 알림으로 보고
+#   롤백 버튼을 붙이기 때문이다 (agent/snip_ops_agent/handlers.py).
 # - 알림 이름은 SnipChaos* 로 시작한다. 운영 알림과 이름이 겹치지 않게 한다.
 # - 지연 기준은 운영과 같다 (loadtest/README.md 합격 기준).
 
@@ -12,7 +14,7 @@ groups:
         # 실험 환경이 꺼져 있을 때 계속 울리지 않도록, 최근 15분 안에 한 번이라도 살아 있었던 경우만 본다.
         expr: |
           up{job="snip-chaos-api"} == 0
-          and on()
+          and on(namespace)
           max_over_time(up{job="snip-chaos-api"}[15m]) == 1
         for: 30s
         labels:
@@ -26,12 +28,12 @@ groups:
       - alert: SnipChaosHigh5xxRate
         expr: |
           (
-            sum(rate(snip_http_requests_total{job="snip-chaos-api", status=~"5.."}[2m]))
-            /
-            sum(rate(snip_http_requests_total{job="snip-chaos-api"}[2m]))
+            sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api", status=~"5.."}[2m]))
+            / on(namespace)
+            sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api"}[2m]))
           ) > 0.05
-          and on()
-          sum(rate(snip_http_requests_total{job="snip-chaos-api"}[2m])) > 0.05
+          and on(namespace)
+          sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api"}[2m])) > 0.05
         for: 1m
         labels:
           severity: critical
@@ -44,7 +46,7 @@ groups:
       - alert: SnipChaosRedirectLatencyHigh
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", path="/{code}"}[5m]))
+            sum by (le, namespace) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", path="/{code}"}[5m]))
           ) > 0.3
         for: 2m
         labels:
@@ -59,7 +61,7 @@ groups:
         # c1 (#71) 목록 API DB 병목
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", method="GET", path="/api/links"}[5m]))
+            sum by (le, namespace) (rate(snip_http_request_duration_seconds_bucket{job="snip-chaos-api", method="GET", path="/api/links"}[5m]))
           ) > 0.5
         for: 2m
         labels:
@@ -73,9 +75,9 @@ groups:
       - alert: SnipChaosDbPoolSaturated
         # c1 (#71). 커넥션 풀이 90% 이상 찬 상태가 이어지면 요청이 줄을 선다.
         expr: |
-          max(snip_db_pool_connections_in_use{job="snip-chaos-api"})
-          /
-          max(snip_db_pool_connections_max{job="snip-chaos-api"})
+          max by (namespace) (snip_db_pool_connections_in_use{job="snip-chaos-api"})
+          / on(namespace)
+          max by (namespace) (snip_db_pool_connections_max{job="snip-chaos-api"})
           >= 0.9
         for: 1m
         labels:
@@ -100,7 +102,7 @@ groups:
       - alert: SnipChaosDeleteSpike
         # c3 (#73) 권한 우회. 평소 삭제는 분당 몇 건 수준이라 분당 10건을 넘으면 비정상으로 본다.
         expr: |
-          sum(rate(snip_http_requests_total{job="snip-chaos-api", method="DELETE", status=~"2.."}[2m])) * 60 > 10
+          sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api", method="DELETE", status=~"2.."}[2m])) * 60 > 10
         for: 1m
         labels:
           severity: critical
@@ -114,12 +116,12 @@ groups:
         # c5 (#75) 단축 코드 무작위 대입. 없는 코드(404)가 리다이렉트 요청의 절반을 넘고 초당 1건 이상일 때.
         expr: |
           (
-            sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m]))
-            /
-            sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}"}[2m]))
+            sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m]))
+            / on(namespace)
+            sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}"}[2m]))
           ) > 0.5
-          and on()
-          sum(rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m])) > 1
+          and on(namespace)
+          sum by (namespace) (rate(snip_http_requests_total{job="snip-chaos-api", path="/{code}", status="404"}[2m])) > 1
         for: 1m
         labels:
           severity: warning
@@ -144,9 +146,9 @@ groups:
       - alert: SnipChaosOOMKilled
         # c2 (#72). 마지막 종료 이유가 OOMKilled 이고 최근 10분 안에 재시작한 컨테이너. kube-state-metrics 필요.
         expr: |
-          max by (pod, container) (kube_pod_container_status_last_terminated_reason{namespace="snip-chaos", reason="OOMKilled"}) == 1
-          and on(pod, container)
-          max by (pod, container) (increase(kube_pod_container_status_restarts_total{namespace="snip-chaos"}[10m])) > 0
+          max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="snip-chaos", reason="OOMKilled"}) == 1
+          and on(namespace, pod, container)
+          max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="snip-chaos"}[10m])) > 0
         for: 0m
         labels:
           severity: critical

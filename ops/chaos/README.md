@@ -18,10 +18,10 @@
 ## 안전장치
 
 - **대상 확인**: `lib.sh` 의 `guard_target` 이 namespace 이름(`snip-chaos`)과 라벨(`snip.ops/purpose=chaos`)을 둘 다 확인하고, `API_URL` 이 운영 · 개발 포트(5001~5004)이면 시작하지 않는다.
-- **운영 롤백 차단**: 실험 알림 규칙은 모두 `namespace: snip-chaos` 라벨을 규칙에 직접 붙인다. ops-agent 는 이 라벨이 있는 알림에 롤백 버튼을 붙이지 않는다(#76). `sum()` 같은 집계는 라벨을 지우므로, 규칙을 추가할 때도 반드시 `labels.namespace` 를 적는다.
+- **운영 롤백 차단**: 실험 알림은 `namespace: snip-chaos` 라벨을 달고 나간다. ops-agent 는 이 라벨이 있는 알림에 롤백 버튼을 붙이지 않는다(#76). 규칙을 추가할 때는 집계식에 namespace 를 남기고(`sum by (namespace)`, 히스토그램은 `sum by (le, namespace)`, 비율은 `/ on(namespace)`), 규칙 `labels.namespace` 도 함께 적는다.
 - **알림 분리**: 실험 알림 이름은 `SnipChaos*` 로 시작하고 `job="snip-chaos-api"` 만 본다. 운영 규칙(`job="snip-api"`)과 섞이지 않는다.
 - **공용 서버**: 메모리는 컨테이너 상한(`limits.memory`)으로만 줄인다. 서버에 스왑이 없어 서버 전체 메모리를 고갈시키면 다른 팀 프로세스가 종료될 수 있다.
-- **공개 안 함**: 실험 포트(5005/5006)는 Funnel 로 공개하지 않는다.
+- **공개 안 함**: 실험 API 포트(5005)는 Funnel 로 공개하지 않는다. 웹은 호스트 포트 없이 클러스터 안에서만 연다(5006 은 다른 팀이 사용 중).
 
 ## 실행 전에
 
@@ -29,7 +29,7 @@
 
 ```bash
 cd ops/k8s/app
-ss -ltn | grep -E ':500[56] ' && echo "5005/5006 을 이미 쓰는 중"   # 비어 있어야 한다
+ss -ltn | grep -E ':5005 ' && echo "5005 를 이미 쓰는 중"   # 비어 있어야 한다
 ./make-secret.sh chaos                  # ~/snip-backend-dev/.env → snip-chaos/snip-env (DB 는 snip-chaos 안의 별도 인스턴스)
 ./make-pull-secret.sh snip-chaos
 kubectl apply -k overlays/chaos
