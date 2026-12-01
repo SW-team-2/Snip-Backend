@@ -37,6 +37,9 @@ class Click(Base):
     url_id = Column(Integer, ForeignKey("urls.id"), nullable=False)
     clicked_at = Column(TIMESTAMP, default=datetime.utcnow, nullable=False)
     referrer = Column(Text, nullable=True)
+    # 앱 안 브라우저(카카오톡·인스타그램 등)에서 열린 클릭의 앱 이름.
+    # UA 의 앱 표시로 판별한다 (#65).
+    referrer_app = Column(String(20), nullable=True)
     device = Column(String(20), nullable=True)
     browser = Column(String(30), nullable=True)
     visitor_hash = Column(String(64), nullable=True)
