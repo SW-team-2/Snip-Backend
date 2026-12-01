@@ -91,6 +91,21 @@ cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
 cd ~/snip-ops/chaos && MODE=after ./c1-list-db.sh
 ```
 
+## c3 권한 우회 (#73)
+
+```bash
+cd ~/snip-ops/chaos && MODE=before ./c3-user-spoof.sh
+```
+
+- 피해자 `VICTIMS`(5)명 · 각 링크 `LINKS_PER_VICTIM`(10)개와 공격자 1명을 만든다. 공격자는 `X-User-Id` 를 피해자 id 앞뒤 `SCAN_MARGIN`(3)개까지 바꿔 가며 목록을 조회하고, 피해자 링크를 `ATTACK_DELAY`(1초) 간격으로 지운다.
+- 피해자가 아닌 사용자(c1 의 `loadtest` 등)는 **조회만** 하고 지우지 않는다. 그래도 몇 명의 목록을 볼 수 있었는지는 기록한다.
+- 경보 `SnipChaosDeleteSpike` 는 2분 평균 분당 10건 초과가 1분 이어질 때 울린다. 기본값(50개, 1초 간격)이면 분당 약 25건.
+- 끝나면 지워진 피해자 링크를 DB 에서 되돌리고(삭제는 `deleted_at` 만 채우는 방식이라 복원 가능), 실험 사용자 데이터를 지운다.
+- 결과 파일 끝 **c3 측정** 표: 공격 성공률(지운 링크 / 피해자 링크), 조회된 사용자 수, 탐지까지 걸린 시간, 복원한 링크 수, 응답 코드 분포.
+- 공격 · 확인은 `c3_spoof.py`(표준 라이브러리만)가 한다. `POST /api/users` 응답에 `token` 이 있으면(해결 후) 정상 사용자 요청은 `Authorization: Bearer` 로 보내고, 공격은 여전히 `X-User-Id` 만 위조한다.
+
+**해결 (#73, 팀 합의 필요)**: `POST /api/users` 가 서명된 토큰을 발급하고 이후 요청은 토큰으로 식별한다. 프론트가 id 대신 토큰을 저장 · 전송해야 한다. 해결 이미지로 바꾼 뒤 `MODE=after` 로 실행하면 위조한 `X-User-Id` 요청이 401 이어야 한다(공격 성공률 0%).
+
 ## 결과 기록
 
 `~/snip-chaos-results/<실험>-<before|after>-<시각>.md` 가 만들어진다. 맨 위에 MODE · namespace · 이미지가 있고, 그 아래는 #31 과 같다.
