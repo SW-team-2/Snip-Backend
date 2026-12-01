@@ -2,8 +2,9 @@
 
   python3 c3_spoof.py setup  --api URL --prefix 이름 --victims N --links N --state 파일
       공격자 1명(링크 1개)과 피해자 N명(각 링크 N개)을 만든다. 결과를 state 파일(JSON)에 쓴다.
-  python3 c3_spoof.py attack --api URL --state 파일 [--margin 3] [--delay 1.0]
-      공격자가 X-User-Id 를 피해자 id 근처로 바꿔 가며 목록을 조회하고, 피해자 링크를 지운다.
+  python3 c3_spoof.py attack --api URL --state 파일 [--span 20] [--delay 1.0]
+      공격자가 X-User-Id 를 자기 id 앞뒤 span 개로 바꿔 가며 목록을 조회하고, 피해자 링크를 지운다.
+      공격자는 피해자 id 를 모른다. id 가 순번이면 바로 옆 번호가 다른 사용자다.
       피해자가 아닌 사용자는 조회만 한다 (다른 실험 데이터를 지우지 않는다).
       결과를 JSON 한 줄로 출력.
   python3 c3_spoof.py verify --api URL --state 파일
@@ -85,8 +86,8 @@ def cmd_setup(args) -> None:
 def cmd_attack(args) -> None:
     state = load_state(args.state)
     victims = {v["id"]: v for v in state["victims"]}
-    ids = sorted(victims)
-    lo, hi = max(1, ids[0] - args.margin), ids[-1] + args.margin
+    me = state["attacker"]["id"]
+    lo, hi = max(1, me - args.span), me + args.span
     result = {
         "scanned": 0,
         "readable_users": 0,
@@ -146,7 +147,7 @@ def main() -> None:
     s = sub.add_parser("attack")
     s.add_argument("--api", required=True)
     s.add_argument("--state", required=True)
-    s.add_argument("--margin", type=int, default=3)
+    s.add_argument("--span", type=int, default=20)
     s.add_argument("--delay", type=float, default=1.0)
     s = sub.add_parser("verify")
     s.add_argument("--api", required=True)

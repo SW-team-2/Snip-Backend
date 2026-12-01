@@ -2,7 +2,8 @@
 # 실험 c3 — X-User-Id 위조로 남의 링크 조회 · 삭제 (#73)
 #
 #   피해자 VICTIMS 명(각 링크 LINKS_PER_VICTIM 개)과 공격자 1명을 만든다.
-#   공격자가 X-User-Id 헤더를 피해자 id 근처로 바꿔 가며 남의 목록을 조회하고, 피해자 링크를 ATTACK_DELAY 초 간격으로 지운다.
+#   공격자가 X-User-Id 헤더를 자기 id 앞뒤 SCAN_SPAN 개로 바꿔 가며 남의 목록을 조회하고, 피해자 링크를 ATTACK_DELAY 초 간격으로 지운다.
+#   (공격자는 피해자 id 를 모른다. id 가 순번이면 바로 옆 번호가 다른 사용자다. 해결 뒤에는 id 가 무작위라 옆 번호가 비어 있다)
 #   → 짧은 시간에 삭제가 몰린다 → SnipChaosDeleteSpike (2분 평균 분당 10건 초과가 1분)
 #   → AI 분석이 비정상 접근을 원인으로 보고, 배포 문제가 아니므로 롤백이 아니라 차단 · 조사를 권장해야 한다.
 #
@@ -19,7 +20,7 @@ source "$(dirname "$0")/lib.sh"
 VICTIMS="${VICTIMS:-5}"
 LINKS_PER_VICTIM="${LINKS_PER_VICTIM:-10}"            # 기본 50개를 1초 간격 → 2분 평균 분당 약 25건 (경보 기준 10건)
 ATTACK_DELAY="${ATTACK_DELAY:-1.0}"
-SCAN_MARGIN="${SCAN_MARGIN:-3}"                       # 피해자 id 범위 앞뒤로 더 훑어볼 id 수 (조회만)
+SCAN_SPAN="${SCAN_SPAN:-20}"                          # 공격자 id 앞뒤로 훑을 id 수
 WATCH_AFTER_ATTACK="${WATCH_AFTER_ATTACK:-120}"
 C3_PY="$CHAOS_DIR/c3_spoof.py"
 
@@ -117,10 +118,10 @@ main() {
   sleep "$BASELINE_SECONDS"
 
   ATTACK_FROM=$(date +%s.%N)
-  event FAULT "공격 시작: X-User-Id 위조로 조회 · 삭제 (간격 ${ATTACK_DELAY}초, 앞뒤 ${SCAN_MARGIN}개 id 추가 조회)"
+  event FAULT "공격 시작: X-User-Id 위조로 조회 · 삭제 (간격 ${ATTACK_DELAY}초, 공격자 id 앞뒤 ${SCAN_SPAN}개)"
   local fault_at
   fault_at=$(now_iso)
-  python3 "$C3_PY" attack --api "$API_URL" --state "$STATE" --margin "$SCAN_MARGIN" --delay "$ATTACK_DELAY" >"$ATTACK_JSON" &
+  python3 "$C3_PY" attack --api "$API_URL" --state "$STATE" --span "$SCAN_SPAN" --delay "$ATTACK_DELAY" >"$ATTACK_JSON" &
   local attack_pid=$!
 
   local at
