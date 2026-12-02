@@ -85,6 +85,13 @@ rsync -av ops/scenarios ops/chaos loadtest <계정>@<팀서버>:~/snip-ops/   # 
 
 **개선 전후 비교**: `MODE=before` 로 실행 → 해결(코드 · 설정)을 적용 → 같은 조건으로 `MODE=after` 실행.
 
+**코드로 해결하는 실험(c1 · c3)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
+kubectl -n snip-chaos rollout status deploy/snip-api && curl -s localhost:5005/healthz   # version 확인
+```
+
 ```bash
 cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
 # ... 해결 적용 (예: kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N) ...
