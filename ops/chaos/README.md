@@ -57,11 +57,11 @@ docker exec snip-prometheus wget -qO- http://localhost:9090/api/v1/rules | grep 
 
 ### 3) 서버에 복사
 
-`ops/chaos` 는 `ops/scenarios/scenario.py` 를 쓰므로 두 폴더를 같은 곳에 둔다.
+`ops/chaos` 는 `ops/scenarios/scenario.py` 를, c1 은 `loadtest/seed.sql` 을 쓰므로 세 폴더를 같은 곳에 둔다.
 
 ```bash
 # 로컬(레포 루트)에서
-rsync -av ops/scenarios ops/chaos <계정>@<팀서버>:~/snip-ops/
+rsync -av ops/scenarios ops/chaos loadtest <계정>@<팀서버>:~/snip-ops/   # loadtest: c1 의 대량 데이터(seed.sql)
 ```
 
 ### 4) 준비 상태 확인 (서버)
@@ -85,11 +85,52 @@ rsync -av ops/scenarios ops/chaos <계정>@<팀서버>:~/snip-ops/
 
 **개선 전후 비교**: `MODE=before` 로 실행 → 해결(코드 · 설정)을 적용 → 같은 조건으로 `MODE=after` 실행.
 
+**코드로 해결하는 실험(c1 · c3)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
+kubectl -n snip-chaos rollout status deploy/snip-api && curl -s localhost:5005/healthz   # version 확인
+```
+
 ```bash
 cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
 # ... 해결 적용 (예: kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N) ...
 cd ~/snip-ops/chaos && MODE=after ./c1-list-db.sh
 ```
+
+## c1 목록 API DB 병목 (#71)
+
+```bash
+cd ~/snip-ops/chaos && LOAD_MINUTES=2 MODE=before ./c1-list-db.sh     # 먼저 짧게: p95 를 보고 LIST_RPS 를 정한다
+LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 실험 (기본 8분)
+```
+
+- 시작할 때 실험 DB 에 `loadtest/seed.sql` 로 대량 데이터(사용자 `loadtest`, 링크 1만 · 클릭 50만)를 다시 채운다. 서버에 복사할 때 `loadtest` 도 함께 복사한다. 이 데이터는 after 실행에도 쓰므로 끝나도 지우지 않는다.
+- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
+- 전후 비교가 공정하도록 부하는 알림과 상관없이 항상 `LOAD_MINUTES` 분을 채운다. 결과 파일 끝에 **c1 측정** 표(p50 · p95 · p99 · 실패율 · 처리 못 한 요청)가 붙는다.
+- **공용 서버 CPU 주의**: 개선 전 코드는 요청마다 클릭 50만 건을 읽는다. 짧게 돌려 보고 p95 가 500ms 를 넘는 가장 낮은 `LIST_RPS` 를 고른 뒤, after 도 같은 값으로 실행한다.
+- 추가 변수: `LIST_RPS`(20), `LOAD_MINUTES`(8), `LIST_AS`(chaos), `SEED`(1), `SEED_LINKS` · `SEED_CLICKS` · `SEED_SKEW`(10000 · 500000 · 3), `SEED_SQL`(경로 직접 지정), `K6_IMAGE`
+
+**원인**: 목록 API(`app/services/links.py`)가 클릭 수를 셀 때 `clicks` 전체를 `url_id` 로 묶은 뒤 내 링크와 조인했다. 링크가 몇 개 없는 사용자도 요청마다 모든 클릭을 읽었다.
+
+**해결 (#71)**: 생성일 정렬은 페이지의 링크(최대 100개)를 먼저 고르고 그 링크들의 클릭만 센다(`clicks(url_id, clicked_at)` 인덱스 사용). 클릭 수 정렬은 내 링크의 클릭만 센다. 응답 내용은 같다(`tests/test_links_list.py`, 질의 범위를 확인하는 테스트 포함).
+
+**해결 적용 (MODE=after 전)**: 해결이 들어간 main 이 dev 로 배포되면(`snip-backend-dev` 빌드 번호 N) 실험 환경 이미지를 바꾼다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
+kubectl -n snip-chaos rollout status deploy/snip-api
+LIST_RPS=<before 와 같은 값> MODE=after ./c1-list-db.sh
+```
+
+참고 측정 (클라우드 작업 공간 2코어, Postgres 16, 링크 1만 · 클릭 50만, 앱 1개, k6 초당 40건 30초, 링크 5개 사용자):
+
+| | p50 | p95 | p99 | 처리 못 한 요청 |
+| --- | --- | --- | --- | --- |
+| 개선 전 | 9,417ms | 17,160ms | 17,977ms | 298 / 1,200 |
+| 개선 후 | 5ms | 7ms | 8ms | 0 / 1,200 |
+
+함수 단위(요청 30번 중앙값, pageSize 100): 링크 5개 사용자 생성일 정렬 50.3 → 1.7ms, 클릭 수 정렬 52.1 → 1.5ms. 링크 1만 개 사용자 생성일 정렬 55.4 → 10.5ms. **링크 1만 개 사용자의 클릭 수 정렬은 54.8 → 82.6ms 로 느려진다**(이 사용자가 클릭 50만 건을 모두 가져 범위를 좁혀도 읽는 양이 같고 확인 비용만 늘어남). 프론트는 클릭 수 정렬을 쓰지 않는다.
 
 ## c3 권한 우회 (#73)
 

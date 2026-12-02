@@ -132,24 +132,45 @@ def list_links(
     if offset > MAX_OFFSET:
         return [], total
 
-    click_count = (
-        select(Click.url_id, func.count(Click.id).label("clicks"))
-        .group_by(Click.url_id)
-        .subquery()
-    )
-    # 클릭이 한 번도 없는 링크도 0 으로 나와야 하므로 외부 조인한다.
-    stmt = (
-        select(Url, func.coalesce(click_count.c.clicks, 0))
-        .outerjoin(click_count, click_count.c.url_id == Url.id)
-        .where(*mine)
-    )
+    if sort == "clicksDesc":
+        # 클릭 수로 정렬하려면 내 링크 전부의 클릭 수가 필요하다. 내 링크의 클릭만 센다 (#71).
+        # 예전에는 clicks 전체를 url_id 로 묶은 뒤 조인해서,
+        # 링크가 몇 개 없는 사용자도 모든 클릭을 훑었다.
+        click_count = (
+            select(Click.url_id, func.count(Click.id).label("clicks"))
+            .join(Url, Url.id == Click.url_id)
+            .where(*mine)
+            .group_by(Click.url_id)
+            .subquery()
+        )
+        clicks = func.coalesce(click_count.c.clicks, 0)
+        # 클릭이 한 번도 없는 링크도 0 으로 나와야 하므로 외부 조인한다.
+        # 정렬 값이 같을 때 페이지마다 순서가 흔들리지 않도록 PK 로 한 번 더 정렬한다.
+        stmt = (
+            select(Url, clicks)
+            .outerjoin(click_count, click_count.c.url_id == Url.id)
+            .where(*mine)
+            .order_by(clicks.desc(), Url.id.desc())
+            .offset(offset)
+            .limit(page_size)
+        )
+        items = [to_link(url, n) for url, n in db.execute(stmt).all()]
+        return items, total
 
-    order = {
-        "createdAtAsc": Url.created_at.asc(),
-        "clicksDesc": func.coalesce(click_count.c.clicks, 0).desc(),
-    }.get(sort, Url.created_at.desc())
-    # 정렬 값이 같을 때 페이지마다 순서가 흔들리지 않도록 PK 로 한 번 더 정렬한다.
-    stmt = stmt.order_by(order, Url.id.desc()).offset(offset).limit(page_size)
-
-    items = [to_link(url, clicks) for url, clicks in db.execute(stmt).all()]
+    # 생성일 정렬: 페이지의 링크를 먼저 고르고, 그 링크들의 클릭만 센다 (#71).
+    # clicks(url_id, clicked_at) 인덱스로 페이지 크기(최대 100개)만큼만 읽는다.
+    order = Url.created_at.asc() if sort == "createdAtAsc" else Url.created_at.desc()
+    urls = db.scalars(
+        select(Url).where(*mine).order_by(order, Url.id.desc()).offset(offset).limit(page_size)
+    ).all()
+    counts: dict[int, int] = {}
+    if urls:
+        counts = dict(
+            db.execute(
+                select(Click.url_id, func.count(Click.id))
+                .where(Click.url_id.in_([url.id for url in urls]))
+                .group_by(Click.url_id)
+            ).all()
+        )
+    items = [to_link(url, counts.get(url.id, 0)) for url in urls]
     return items, total
