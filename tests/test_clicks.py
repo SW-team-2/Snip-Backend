@@ -174,6 +174,81 @@ def test_record_click_saves_row(session_factory, db_session, url):
     assert click.visitor_hash == click_service.visitor_hash("1.2.3.4", UA["samsung"], clicked_at)
 
 
+IN_APP_UA = {
+    "kakao_ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 KAKAOTALK 10.8.5",
+    "kakao_android": "Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Version/4.0 Chrome/126.0.6478.71 Mobile Safari/537.36 "
+    "KAKAOTALK/10.8.5 (INAPP)",
+    "insta_ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 Instagram 340.0.3.18.92 (iPhone15,2; iOS 17_5; ko_KR)",
+    "insta_android": "Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 "
+    "Instagram 340.0.0.22.109 Android (34/14; 480dpi; 1080x2340; samsung; SM-S918N)",
+    "fb_ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 [FBAN/FBIOS;FBAV/470.0.0.40.97;FBLC/ko_KR]",
+    "fb_android": "Mozilla/5.0 (Linux; Android 14; SM-S918N; wv) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Version/4.0 Chrome/126.0 Mobile Safari/537.36 "
+    "[FB_IAB/FB4A;FBAV/470.0.0.40.97;]",
+    "naver_ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 NAVER(inapp; search; 2000; 12.6.1)",
+    "line_ios": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 "
+    "(KHTML, like Gecko) Mobile/15E148 Safari Line/14.18.0",
+}
+
+
+@pytest.mark.parametrize(
+    ("ua", "expected"),
+    [
+        (IN_APP_UA["kakao_ios"], "KakaoTalk"),
+        (IN_APP_UA["kakao_android"], "KakaoTalk"),
+        (IN_APP_UA["insta_ios"], "Instagram"),
+        (IN_APP_UA["insta_android"], "Instagram"),
+        (IN_APP_UA["fb_ios"], "Facebook"),
+        (IN_APP_UA["fb_android"], "Facebook"),
+        (IN_APP_UA["naver_ios"], "Naver"),
+        (IN_APP_UA["line_ios"], "LINE"),
+        (UA["iphone_safari"], None),
+        (UA["android_chrome"], None),
+        (UA["whale_pc"], None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_in_app_name(ua, expected):
+    assert click_service.in_app_name(ua) == expected
+
+
+def test_record_click_saves_in_app_name_without_raw_ua(session_factory, db_session, url):
+    click_service.record_click(
+        session_factory,
+        url_id=url.id,
+        clicked_at=datetime(2026, 11, 24, 13, 0, 0),
+        ip="1.2.3.4",
+        user_agent=IN_APP_UA["kakao_android"],
+        referer=None,
+    )
+
+    click = db_session.query(Click).one()
+    assert click.referrer is None
+    assert click.referrer_app == "KakaoTalk"
+    stored = [str(getattr(click, c.name)) for c in Click.__table__.columns]
+    assert not any("KAKAOTALK/10.8.5" in value for value in stored)
+
+
+def test_record_click_without_in_app_leaves_referrer_app_empty(session_factory, db_session, url):
+    click_service.record_click(
+        session_factory,
+        url_id=url.id,
+        clicked_at=datetime(2026, 11, 24, 13, 0, 0),
+        ip="1.2.3.4",
+        user_agent=UA["iphone_safari"],
+        referer="https://www.google.com/",
+    )
+
+    assert db_session.query(Click).one().referrer_app is None
+
+
 def test_record_click_does_not_store_raw_ip(session_factory, db_session, url):
     click_service.record_click(
         session_factory,

@@ -44,12 +44,13 @@ def link(db_session, me):
     return url
 
 
-def add_click(db_session, url, *, ago=timedelta(0), referrer=None, visitor="v1"):
+def add_click(db_session, url, *, ago=timedelta(0), referrer=None, visitor="v1", referrer_app=None):
     db_session.add(
         Click(
             url_id=url.id,
             clicked_at=now_utc() - ago,
             referrer=referrer,
+            referrer_app=referrer_app,
             device="desktop",
             browser="Chrome",
             visitor_hash=visitor,
@@ -177,6 +178,24 @@ def test_null_referrer_is_reported_as_direct(client, db_session, me, link):
     assert categories == [{"name": "Direct", "percentage": 100.0}]
 
 
+def test_in_app_clicks_are_reported_by_app_name(client, db_session, me, link):
+    # 카카오톡: Referer 없음 / 인스타그램: Meta 링크 경유 주소
+    # 카카오톡 안에서 네이버를 거쳐 온 클릭은 Naver
+    add_click(db_session, link, referrer=None, referrer_app="KakaoTalk")
+    add_click(db_session, link, referrer="l.facebook.com", referrer_app="Instagram")
+    add_click(db_session, link, referrer="m.blog.naver.com", referrer_app="KakaoTalk")
+    add_click(db_session, link, referrer=None)
+
+    categories = get(client, me, link).json()["data"]["referrers"]["categories"]
+
+    assert {c["name"]: c["percentage"] for c in categories} == {
+        "KakaoTalk": 25.0,
+        "Instagram": 25.0,
+        "Naver": 25.0,
+        "Direct": 25.0,
+    }
+
+
 def test_referrer_percentages_are_calculated_by_server(client, db_session, me, link):
     for _ in range(3):
         add_click(db_session, link, referrer="instagram.com")
@@ -269,6 +288,25 @@ def test_subdomains_of_same_service_are_merged(client, db_session, me, link):
 )
 def test_referrer_name(host, expected):
     assert analytics_service.referrer_name(host) == expected
+
+
+@pytest.mark.parametrize(
+    ("host", "app", "expected"),
+    [
+        (None, "KakaoTalk", "KakaoTalk"),  # 카카오톡은 Referer 를 보내지 않는다
+        # 인스타그램 링크가 Meta 경유 주소로 남는 경우
+        ("l.facebook.com", "Instagram", "Instagram"),
+        ("lm.facebook.com", "Instagram", "Instagram"),
+        ("l.instagram.com", "Instagram", "Instagram"),
+        ("l.facebook.com", "Facebook", "Facebook"),
+        ("m.blog.naver.com", "KakaoTalk", "Naver"),  # 다른 사이트 Referer 가 있으면 그 사이트
+        ("www.google.com", "Instagram", "Google"),
+        (None, None, "Direct"),
+        ("l.facebook.com", None, "Facebook"),  # 앱 판별이 없으면 기존대로
+    ],
+)
+def test_referrer_name_with_in_app(host, app, expected):
+    assert analytics_service.referrer_name(host, app) == expected
 
 
 @pytest.mark.parametrize(

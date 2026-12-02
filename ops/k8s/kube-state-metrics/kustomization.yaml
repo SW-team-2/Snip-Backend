@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# kube-state-metrics (#85). c2(#72) 경보 SnipChaosPodRestarting · SnipChaosOOMKilled 가 쓰는 kube_* 지표.
+# upstream/ 은 공식 examples/standard (v2.20.0) 를 그대로 둔다. 바꿀 것은 아래 patches 로만 한다.
+# 버전을 올릴 때는 upstream/ 을 새 태그의 파일로 통째로 바꾼다.
+resources:
+  - upstream/service-account.yaml
+  - upstream/cluster-role.yaml
+  - upstream/cluster-role-binding.yaml
+  - upstream/deployment.yaml
+  - upstream/service.yaml
+patches:
+  # 수집 범위를 Snip namespace 로만 제한하고, 공용 서버(스왑 없음)라 자원 상한을 둔다.
+  - target: {kind: Deployment, name: kube-state-metrics}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args
+        value:
+          - --namespaces=snip-prod,snip-dev,snip-chaos
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}
+  # Prometheus 가 클러스터 밖 Docker 에서 돌아 host:5007 로 수집한다 (#76 의 snip-chaos 5005 와 같은 방식).
+  # telemetry(8081) 포트는 Service 에서 뺀다. 남겨 두면 NodePort 가 3000-32767 에서 임의로 잡혀 다른 팀 포트와 겹칠 수 있다.
+  - target: {kind: Service, name: kube-state-metrics}
+    patch: |-
+      - op: remove
+        path: /spec/clusterIP
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: remove
+        path: /spec/ports/1
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 5007

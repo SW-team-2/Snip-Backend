@@ -57,11 +57,11 @@ docker exec snip-prometheus wget -qO- http://localhost:9090/api/v1/rules | grep 
 
 ### 3) 서버에 복사
 
-`ops/chaos` 는 `ops/scenarios/scenario.py` 를 쓰므로 두 폴더를 같은 곳에 둔다.
+`ops/chaos` 는 `ops/scenarios/scenario.py` 를, c1 은 `loadtest/seed.sql` 을 쓰므로 세 폴더를 같은 곳에 둔다.
 
 ```bash
 # 로컬(레포 루트)에서
-rsync -av ops/scenarios ops/chaos <계정>@<팀서버>:~/snip-ops/
+rsync -av ops/scenarios ops/chaos loadtest <계정>@<팀서버>:~/snip-ops/   # loadtest: c1 의 대량 데이터(seed.sql)
 ```
 
 ### 4) 준비 상태 확인 (서버)
@@ -85,11 +85,52 @@ rsync -av ops/scenarios ops/chaos <계정>@<팀서버>:~/snip-ops/
 
 **개선 전후 비교**: `MODE=before` 로 실행 → 해결(코드 · 설정)을 적용 → 같은 조건으로 `MODE=after` 실행.
 
+**코드로 해결하는 실험(c1 · c3)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
+kubectl -n snip-chaos rollout status deploy/snip-api && curl -s localhost:5005/healthz   # version 확인
+```
+
 ```bash
 cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
 # ... 해결 적용 (예: kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N) ...
 cd ~/snip-ops/chaos && MODE=after ./c1-list-db.sh
 ```
+
+## c1 목록 API DB 병목 (#71)
+
+```bash
+cd ~/snip-ops/chaos && LOAD_MINUTES=2 MODE=before ./c1-list-db.sh     # 먼저 짧게: p95 를 보고 LIST_RPS 를 정한다
+LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 실험 (기본 8분)
+```
+
+- 시작할 때 실험 DB 에 `loadtest/seed.sql` 로 대량 데이터(사용자 `loadtest`, 링크 1만 · 클릭 50만)를 다시 채운다. 서버에 복사할 때 `loadtest` 도 함께 복사한다. 이 데이터는 after 실행에도 쓰므로 끝나도 지우지 않는다.
+- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
+- 전후 비교가 공정하도록 부하는 알림과 상관없이 항상 `LOAD_MINUTES` 분을 채운다. 결과 파일 끝에 **c1 측정** 표(p50 · p95 · p99 · 실패율 · 처리 못 한 요청)가 붙는다.
+- **공용 서버 CPU 주의**: 개선 전 코드는 요청마다 클릭 50만 건을 읽는다. 짧게 돌려 보고 p95 가 500ms 를 넘는 가장 낮은 `LIST_RPS` 를 고른 뒤, after 도 같은 값으로 실행한다.
+- 추가 변수: `LIST_RPS`(20), `LOAD_MINUTES`(8), `LIST_AS`(chaos), `SEED`(1), `SEED_LINKS` · `SEED_CLICKS` · `SEED_SKEW`(10000 · 500000 · 3), `SEED_SQL`(경로 직접 지정), `K6_IMAGE`
+
+**원인**: 목록 API(`app/services/links.py`)가 클릭 수를 셀 때 `clicks` 전체를 `url_id` 로 묶은 뒤 내 링크와 조인했다. 링크가 몇 개 없는 사용자도 요청마다 모든 클릭을 읽었다.
+
+**해결 (#71)**: 생성일 정렬은 페이지의 링크(최대 100개)를 먼저 고르고 그 링크들의 클릭만 센다(`clicks(url_id, clicked_at)` 인덱스 사용). 클릭 수 정렬은 내 링크의 클릭만 센다. 응답 내용은 같다(`tests/test_links_list.py`, 질의 범위를 확인하는 테스트 포함).
+
+**해결 적용 (MODE=after 전)**: 해결이 들어간 main 이 dev 로 배포되면(`snip-backend-dev` 빌드 번호 N) 실험 환경 이미지를 바꾼다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
+kubectl -n snip-chaos rollout status deploy/snip-api
+LIST_RPS=<before 와 같은 값> MODE=after ./c1-list-db.sh
+```
+
+참고 측정 (클라우드 작업 공간 2코어, Postgres 16, 링크 1만 · 클릭 50만, 앱 1개, k6 초당 40건 30초, 링크 5개 사용자):
+
+| | p50 | p95 | p99 | 처리 못 한 요청 |
+| --- | --- | --- | --- | --- |
+| 개선 전 | 9,417ms | 17,160ms | 17,977ms | 298 / 1,200 |
+| 개선 후 | 5ms | 7ms | 8ms | 0 / 1,200 |
+
+함수 단위(요청 30번 중앙값, pageSize 100): 링크 5개 사용자 생성일 정렬 50.3 → 1.7ms, 클릭 수 정렬 52.1 → 1.5ms. 링크 1만 개 사용자 생성일 정렬 55.4 → 10.5ms. **링크 1만 개 사용자의 클릭 수 정렬은 54.8 → 82.6ms 로 느려진다**(이 사용자가 클릭 50만 건을 모두 가져 범위를 좁혀도 읽는 양이 같고 확인 비용만 늘어남). 프론트는 클릭 수 정렬을 쓰지 않는다.
 
 ## c2 k8s 자가 복구 (#72)
 
@@ -123,6 +164,25 @@ kubectl -n snip-chaos scale deploy/snip-api --replicas=1
 - 이미 켜져 있는 것: DB 연결 재확인(`pool_pre_ping=True`, `app/core/db.py`), readiness(`/healthz`) · liveness(포트) probe. b 의 결과가 좋다면 이 설정 덕분이다.
 - 메모리 상한은 c 의 "평소 · 최대 메모리" 를 보고 정한다 (지금 512Mi).
 - **운영(base)에 replicas 2 를 넣기 전에 확인할 것**: Prometheus 가 NodePort(5001) 하나로 수집해서 Pod 가 둘이면 요청마다 다른 Pod 의 카운터를 읽는다. rate 계산(오류율 · 지연 경보)이 흔들릴 수 있으므로 Pod 별 수집 방법을 먼저 정한다.
+
+## c3 권한 우회 (#73)
+
+```bash
+cd ~/snip-ops/chaos && MODE=before ./c3-user-spoof.sh
+```
+
+- 공격자 1명과 피해자 `VICTIMS`(5)명 · 각 링크 `LINKS_PER_VICTIM`(10)개를 이 순서로 만든다. 공격자는 피해자 id 를 모른 채 `X-User-Id` 를 **자기 id 앞뒤 `SCAN_SPAN`(20)개**로 바꿔 가며 목록을 조회하고, 피해자 링크를 `ATTACK_DELAY`(1초) 간격으로 지운다. id 가 순번이면 바로 옆 번호가 다른 사용자다.
+- 피해자가 아닌 사용자(c1 의 `loadtest` 등)는 **조회만** 하고 지우지 않는다. 그래도 몇 명의 목록을 볼 수 있었는지는 기록한다.
+- 경보 `SnipChaosDeleteSpike` 는 2분 평균 분당 10건 초과가 1분 이어질 때 울린다. 기본값(50개, 1초 간격)이면 분당 약 25건.
+- 끝나면 지워진 피해자 링크를 DB 에서 되돌리고(삭제는 `deleted_at` 만 채우는 방식이라 복원 가능), 실험 사용자 데이터를 지운다.
+- 결과 파일 끝 **c3 측정** 표: 공격 성공률(지운 링크 / 피해자 링크), 조회된 사용자 수, 탐지까지 걸린 시간, 복원한 링크 수, 응답 코드 분포.
+- 공격 · 확인은 `c3_spoof.py`(표준 라이브러리만)가 한다. `POST /api/users` 응답에 `token` 이 있으면(해결 후) 정상 사용자 요청은 `Authorization: Bearer` 로 보내고, 공격은 여전히 `X-User-Id` 만 위조한다.
+
+**해결 (#73)**: 새 사용자 id 를 순번이 아니라 무작위(1억 ~ 21억)로 만든다(`app/services/users.py`). API 모양(id 는 정수)이 그대로라 프론트 변경이 없다. 해결 이미지로 바꾼 뒤 `MODE=after` 로 실행하면 이웃 번호가 비어 있어 위조한 `X-User-Id` 요청이 모두 401 이어야 한다(공격 성공률 0%).
+
+참고 (클라우드 작업 공간 Postgres 16, 피해자 5명 × 링크 10개, 공격자 id 앞뒤 20개): 개선 전 공격자 id 7 · 피해자 8~12 → 조회된 사용자 11명, 피해자 링크 50/50 삭제. 개선 후 공격자 id 15억대 · 피해자 3.8억~20.8억 → 40번 모두 401, 삭제 0/50.
+
+**남은 위험**: 이미 있는 순번 id 사용자(운영 몇 명)는 그대로 노출된다. 또 `POST /api/users` 는 이미 있는 닉네임이면 그 사용자를 돌려주므로(재방문), 남의 닉네임을 알면 그 사람의 id 를 받을 수 있다. 서명 토큰도 이 문제는 막지 못한다. 완전히 막으려면 비밀번호 같은 로그인 수단이 필요하다(범위 밖, 팀 논의).
 
 ## 결과 기록
 

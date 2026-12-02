@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import re
 from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -50,6 +51,29 @@ def parse_device_and_browser(user_agent: str) -> tuple[str, str]:
     else:
         device = "other"
     return device, _BROWSER_FAMILIES.get(ua.browser.family, "Other")
+
+
+# 앱 안 브라우저의 UA 표시 → 앱 이름(유입 경로 화면에 그대로 쓰는 이름). 위에서부터 먼저 맞는 것.
+# 앱 안 브라우저는 Referer 를 보내지 않거나(카카오톡) Meta 링크 경유 주소(l.facebook.com)를 남겨서
+# Referer 만으로는 유입 앱을 알 수 없다 (#65).
+# iOS 카카오톡은 ua-parser 가 앱을 구분하지 못해 UA 원문을 본다.
+_IN_APP_PATTERNS = [
+    (re.compile(r"KAKAOTALK", re.IGNORECASE), "KakaoTalk"),
+    (re.compile(r"\bInstagram\b"), "Instagram"),
+    (re.compile(r"\bFB(AN|AV|_IAB)\b"), "Facebook"),
+    (re.compile(r"NAVER\(inapp"), "Naver"),
+    (re.compile(r"\bLine/\d"), "LINE"),
+]
+
+
+def in_app_name(user_agent: str | None) -> str | None:
+    """앱 안 브라우저면 앱 이름을, 아니면 None 을 돌려준다. UA 원문은 저장하지 않는다."""
+    if not user_agent:
+        return None
+    for pattern, name in _IN_APP_PATTERNS:
+        if pattern.search(user_agent):
+            return name
+    return None
 
 
 def referrer_host(referer: str | None) -> str | None:
@@ -109,6 +133,7 @@ def record_click(
             url_id=url_id,
             clicked_at=clicked_at,
             referrer=referrer_host(referer),
+            referrer_app=in_app_name(user_agent),
             device=device,
             browser=browser,
             visitor_hash=visitor_hash(ip, user_agent, clicked_at),
