@@ -132,6 +132,39 @@ LIST_RPS=<before 와 같은 값> MODE=after ./c1-list-db.sh
 
 함수 단위(요청 30번 중앙값, pageSize 100): 링크 5개 사용자 생성일 정렬 50.3 → 1.7ms, 클릭 수 정렬 52.1 → 1.5ms. 링크 1만 개 사용자 생성일 정렬 55.4 → 10.5ms. **링크 1만 개 사용자의 클릭 수 정렬은 54.8 → 82.6ms 로 느려진다**(이 사용자가 클릭 50만 건을 모두 가져 범위를 좁혀도 읽는 양이 같고 확인 비용만 늘어남). 프론트는 클릭 수 정렬을 쓰지 않는다.
 
+## c2 k8s 자가 복구 (#72)
+
+```bash
+cd ~/snip-ops/chaos && MODE=before ./c2-self-heal.sh          # a · b · c 모두 (약 15~20분)
+PHASES="a" MODE=before ./c2-self-heal.sh                        # 단계 하나만
+```
+
+| 단계 | 장애 | 재는 것 | 울리는 알림 |
+| --- | --- | --- | --- |
+| a | API Pod 하나 강제 삭제 | 응답이 끊긴 시간, 실패 비율 | `SnipChaosApiDown` (30초 안에 복구되면 안 울림) |
+| b | DB Pod(`snip-db-0`) 강제 삭제 | DB 복구 뒤 API 가 재시작 없이 연결을 다시 잡는지 | `SnipChaosHigh5xxRate` |
+| c | API 메모리 상한을 `MEM_LIMIT`(기본 128Mi)로 낮추고 부하 | 평소 · 최대 메모리, 재시작 횟수, 반복 재시작(CrashLoopBackOff) | `SnipChaosOOMKilled`, `SnipChaosPodRestarting` (kube-state-metrics 수집 필요, #85) |
+
+- 측정은 스크립트가 직접 한다. 0.5초마다 실험 링크를 요청해 302 가 아니면 실패로 센다. 결과 파일 끝에 **c2 측정** 표가 붙는다.
+- Pod 강제 삭제는 새 Pod 를 만드는 것이라 재시작 횟수가 오르지 않는다. a · b 에서 `SnipChaosPodRestarting` 이 안 울리는 게 정상이다.
+- c 는 끝나면 메모리 상한을 원래 값으로 되돌린다. `cleanup.sh` 로도 확인할 수 있다.
+- 추가 변수: `PHASES`(기본 `a b c`), `MEM_LIMIT`, `LOAD_SECONDS`(120), `LOAD_CONCURRENCY`(20), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60)
+
+**해결 적용 (MODE=after 전)** — API 를 2개로 늘려 하나가 죽어도 다른 하나가 응답하게 한다.
+
+```bash
+kubectl -n snip-chaos scale deploy/snip-api --replicas=2
+kubectl -n snip-chaos apply -f ~/snip-ops/chaos/c2-after-pdb.yaml
+MODE=after ./c2-self-heal.sh
+# 끝나면 되돌리기
+kubectl -n snip-chaos delete -f ~/snip-ops/chaos/c2-after-pdb.yaml
+kubectl -n snip-chaos scale deploy/snip-api --replicas=1
+```
+
+- 이미 켜져 있는 것: DB 연결 재확인(`pool_pre_ping=True`, `app/core/db.py`), readiness(`/healthz`) · liveness(포트) probe. b 의 결과가 좋다면 이 설정 덕분이다.
+- 메모리 상한은 c 의 "평소 · 최대 메모리" 를 보고 정한다 (지금 512Mi).
+- **운영(base)에 replicas 2 를 넣기 전에 확인할 것**: Prometheus 가 NodePort(5001) 하나로 수집해서 Pod 가 둘이면 요청마다 다른 Pod 의 카운터를 읽는다. rate 계산(오류율 · 지연 경보)이 흔들릴 수 있으므로 Pod 별 수집 방법을 먼저 정한다.
+
 ## c3 권한 우회 (#73)
 
 ```bash

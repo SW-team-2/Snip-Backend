@@ -1,0 +1,15 @@
+# 실험 c2 해결 적용용 (#72). snip-chaos 에만 쓴다.
+#   kubectl -n snip-chaos scale deploy/snip-api --replicas=2
+#   kubectl -n snip-chaos apply -f ops/chaos/c2-after-pdb.yaml
+# 자발적 중단(노드 비우기, 수동 evict)에서 API Pod 가 최소 1개는 남게 한다.
+# 강제 삭제(c2 a 단계)는 PDB 를 따르지 않는다 — 그 경우는 replicas 2 가 응답을 이어 받는다.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: snip-api
+  namespace: snip-chaos
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-api
