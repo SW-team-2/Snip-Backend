@@ -130,6 +130,8 @@ paths:
                     앞뒤 공백을 지운 뒤 2~30자. 저장 · 응답 값도 공백을 지운 값이다.
                     길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 30자를 넘어도 받는다
                     (예: `" 홍길동 "` → `"홍길동"`, `" "` + 30자 → 30자로 저장).
+                    제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
+                  pattern: '^[^\u0000-\u001F\u007F-\u009F]*$'
                   minLength: 2
                   maxLength: 30
                   example: "배한솔"
@@ -596,7 +598,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: http/https 스킴만 허용
+          description: http/https 스킴만 허용. 공백 · 제어 문자(NUL 등)가 있으면 400 INVALID_URL
           example: "https://www.sogang.ac.kr/very/long/path?utm_source=instagram"
         customCode:
           type: string

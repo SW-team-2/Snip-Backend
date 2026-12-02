@@ -148,10 +148,9 @@ _with_control = st.tuples(
 ).map("".join)
 
 
-@pytest.mark.xfail(reason="#93", strict=True)
 @given(path=_with_control)
 def test_accepted_url_has_no_control_chars(path):
-    # 운영 DB(Postgres) 는 NUL(\x00) 이 든 문자열을 저장하지 못해 500 이 된다.
+    # 운영 DB(Postgres) 는 NUL(\x00) 이 든 문자열을 저장하지 못해 500 이 된다 (#93).
     try:
         req = LinkCreateRequest(originalUrl=f"https://example.com/{path}")
     except ValidationError:
@@ -159,7 +158,6 @@ def test_accepted_url_has_no_control_chars(path):
     assert not _has_control_char(req.original_url)
 
 
-@pytest.mark.xfail(reason="#93", strict=True)
 @given(name=_with_control)
 def test_accepted_nickname_has_no_control_chars(name):
     try:
