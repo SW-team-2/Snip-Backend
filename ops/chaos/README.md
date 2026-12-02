@@ -64,16 +64,32 @@ docker exec snip-prometheus wget -qO- http://localhost:9090/api/v1/rules | grep 
 rsync -av ops/scenarios ops/chaos loadtest <계정>@<팀서버>:~/snip-ops/   # loadtest: c1 의 대량 데이터(seed.sql)
 ```
 
+서버의 저장소 클론에서 꺼낼 수도 있다. 공용 작업 폴더라면 pull 하지 말고 fetch 한 main 에서 꺼낸다.
+
+```bash
+git fetch -q origin
+mkdir -p ~/snip-ops && git archive origin/main ops/chaos ops/scenarios loadtest | tar -x -C ~/snip-ops --transform 's,^ops/,,'
+rmdir ~/snip-ops/ops 2>/dev/null   # 빈 폴더가 남는다
+```
+
 ### 4) 준비 상태 확인 (서버)
 
 | 확인 | 명령 |
 | --- | --- |
 | 실험 환경이 떠 있다 | `kubectl -n snip-chaos get pods` |
+| 실험 환경 라벨이 있다 | `kubectl get ns snip-chaos --show-labels` 에 `snip.ops/purpose=chaos` (없으면 시작하지 않는다. 라벨 없이 만든 namespace 는 `kubectl label namespace snip-chaos snip.ops/purpose=chaos`) |
 | 실험 API 가 응답한다 | `curl -s localhost:5005/healthz` |
 | Prometheus 가 실험 API 를 수집한다 | 위 1) 의 `up{job="snip-chaos-api"}` |
 | 모니터링 · 에이전트가 떠 있다 | `docker ps --format '{{.Names}}' \| grep -E 'snip-(prometheus\|alertmanager\|ops-agent)'` |
 
 `kubectl` · `docker` · `python3`(3.10 이상)가 필요하다. 서버 python3 에 따로 설치할 패키지는 없다.
+
+실험은 10~20분 걸린다. SSH 가 끊겨도 멈추지 않게 백그라운드로 돌리고 로그를 따라 본다. 이때는 확인 질문에 답할 수 없으니 `YES=1` 을 붙인다(팀 공지를 한 뒤).
+
+```bash
+cd ~/snip-ops/chaos && nohup env MODE=before YES=1 ./c2-self-heal.sh > ~/snip-chaos-results/c2-before.log 2>&1 &
+tail -f ~/snip-chaos-results/c2-before.log   # Ctrl-C 로 빠져나와도 실험은 계속된다
+```
 
 ## 공통 흐름
 
@@ -247,7 +263,7 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 | `TRAFFIC_RPS` | `2` | 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |
 | `BASELINE_SECONDS` | `60` | 장애 전 정상 트래픽 시간 |
 | `ALERT_TIMEOUT` · `REPORT_TIMEOUT` | `600` · `300` | 알림 · 보고를 기다리는 최대 초 |
-| `YES=1` | | 확인 질문을 건너뛴다 |
+| `YES=1` | | 확인 질문을 건너뛴다. 백그라운드(`nohup ... &`)로 돌릴 때는 꼭 붙인다 |
 | `IGNORE_FIRING` | | 시작 전 점검에서 무시할 firing 알림 이름 (공백 구분) |
 
 ## 비정상 종료 뒤 정리

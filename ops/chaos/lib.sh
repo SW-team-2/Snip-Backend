@@ -39,7 +39,8 @@ kc() { kubectl -n "$NAMESPACE" "$@"; }
 # 실험 대상이 snip-chaos 인지 두 번 확인한다: 이름과 namespace 라벨. API 주소도 dev · prod 포트가 아니어야 한다.
 guard_target() {
   [ "$NAMESPACE" = snip-chaos ] || die "실험은 snip-chaos 에서만 합니다 (NAMESPACE=$NAMESPACE)"
-  kubectl get ns "$NAMESPACE" -l "$CHAOS_LABEL" -o name 2>/dev/null | grep -q . ||
+  # 이름과 라벨 선택자(-l)를 함께 주면 kubectl 이 거부한다(#105). 라벨 값을 직접 읽어 비교한다.
+  [ "$(kubectl get ns "$NAMESPACE" -o jsonpath='{.metadata.labels.snip\.ops/purpose}' 2>/dev/null)" = "${CHAOS_LABEL#*=}" ] ||
     die "namespace $NAMESPACE 가 없거나 라벨 $CHAOS_LABEL 이 없습니다 (kubectl apply -k ops/k8s/app/overlays/chaos)"
   case "$API_URL" in
     *:5001* | *:5002* | *:5003* | *:5004*) die "API_URL 이 운영 · 개발 포트입니다: $API_URL" ;;
