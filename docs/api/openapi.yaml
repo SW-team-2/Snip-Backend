@@ -55,6 +55,8 @@ info:
 
     ## 변경 이력
 
+    - 0.4.4 — 새 사용자 `id` 를 순번 대신 무작위 정수(100000000 ~ 2147483647)로 발급 (#73).
+      `X-User-Id` 에 이웃 번호를 넣어 남의 링크를 조회 · 삭제하던 문제를 막는다. 기존 사용자 id 는 그대로
     - 0.4.3 — AI 요약 `POST /api/links/{linkId}/summary` 추가 (최근 7일 집계를 Claude 에 보내 마케팅 요약 생성, 30분 캐시),
       분석 응답에 `devices` · `browsers`(최근 7일 비율, 상위 5개 + Others) 추가,
       유입 경로: 앱 안 브라우저(카카오톡·인스타그램·페이스북·네이버·LINE)는 UA 로 앱을 판별해
@@ -65,7 +67,7 @@ info:
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.3
+  version: 0.4.4
 
 servers:
   - url: http://localhost:8000
@@ -358,7 +360,7 @@ paths:
                     enum: [ok]
                   version:
                     type: string
-                    example: "0.4.3"
+                    example: "0.4.4"
                   db:
                     type: string
                     enum: [ok, degraded]
@@ -388,10 +390,10 @@ components:
       name: X-User-Id
       in: header
       required: true
-      description: '`POST /api/users` 응답의 `id`. 식별용이며 인증이 아니다.'
+      description: '`POST /api/users` 응답의 `id`. 식별용이며 인증이 아니다. 새 사용자 id 는 순번이 아닌 무작위 정수다(0.4.4).'
       schema:
         type: integer
-        example: 7
+        example: 1546323825
     LinkId:
       name: linkId
       in: path
@@ -510,7 +512,8 @@ components:
       properties:
         id:
           type: integer
-          example: 7
+          description: 사용자 id. 새 사용자는 100000000 ~ 2147483647 사이 무작위 정수(순번 아님, 0.4.4)
+          example: 1546323825
         name:
           type: string
           example: "배한솔"
