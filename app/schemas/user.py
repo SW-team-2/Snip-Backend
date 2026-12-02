@@ -1,6 +1,6 @@
 from pydantic import Field, field_validator
 
-from app.schemas.common import CamelModel, UtcDatetime, user_message_error
+from app.schemas.common import CamelModel, UtcDatetime, has_control_char, user_message_error
 
 NAME_MIN_LENGTH = 2
 NAME_MAX_LENGTH = 30
@@ -21,6 +21,8 @@ class UserCreateRequest(CamelModel):
             raise user_message_error(f"닉네임은 {NAME_MIN_LENGTH}자 이상이어야 합니다.")
         if len(value) > NAME_MAX_LENGTH:
             raise user_message_error(f"닉네임은 {NAME_MAX_LENGTH}자 이하여야 합니다.")
+        if has_control_char(value):
+            raise user_message_error("닉네임에 사용할 수 없는 문자가 있습니다.")
         return value
 
 

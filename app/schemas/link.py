@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 
-from app.schemas.common import CamelModel, UtcDatetime, user_message_error
+from app.schemas.common import CamelModel, UtcDatetime, has_control_char, user_message_error
 
 ORIGINAL_URL_MAX_LENGTH = 2048
 # 최대 길이는 DB 컬럼 urls.code(VARCHAR(10)) 와 같아야 한다. 늘리려면 마이그레이션부터.
@@ -50,7 +50,7 @@ class LinkCreateRequest(CamelModel):
             raise _invalid_url("올바른 URL 형식이 아닙니다.") from None
         if parts.scheme.lower() not in ("http", "https"):
             raise _invalid_url("http 또는 https 로 시작하는 URL 이어야 합니다.")
-        if not parts.hostname or any(c.isspace() for c in value):
+        if not parts.hostname or any(c.isspace() for c in value) or has_control_char(value):
             raise _invalid_url("올바른 URL 형식이 아닙니다.")
         return value
 
