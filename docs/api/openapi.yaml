@@ -69,7 +69,8 @@ info:
 
     ## 변경 이력
 
-    - 미출시 — 요청 제한 추가 (429, `RATE_LIMITED`, 기본 꺼짐)
+    - 0.4.5 — IP 별 요청 제한 추가 (#75). 초과 시 429 · `Retry-After`, `/api/*` 는 `RATE_LIMITED`.
+      서버 설정 `RATE_LIMIT_ENABLED` 로 켜며 기본은 꺼져 있다
     - 0.4.4 — 새 사용자 `id` 를 순번 대신 무작위 정수(100000000 ~ 2147483647)로 발급 (#73).
       `X-User-Id` 에 이웃 번호를 넣어 남의 링크를 조회 · 삭제하던 문제를 막는다. 기존 사용자 id 는 그대로
     - 0.4.3 — AI 요약 `POST /api/links/{linkId}/summary` 추가 (최근 7일 집계를 Claude 에 보내 마케팅 요약 생성, 30분 캐시),
@@ -82,7 +83,7 @@ info:
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.4
+  version: 0.4.5
 
 servers:
   - url: http://localhost:8000
@@ -398,7 +399,7 @@ paths:
                     enum: [ok]
                   version:
                     type: string
-                    example: "0.4.4"
+                    example: "0.4.5"
                   db:
                     type: string
                     enum: [ok, degraded]
