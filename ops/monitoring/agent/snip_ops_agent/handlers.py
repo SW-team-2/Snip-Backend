@@ -9,6 +9,7 @@
 
 롤백 권장(#30): 승인 기능이 켜져 있으면 실행 서버에 사전 검사(dry_run)를 요청하고,
 통과하면 보고에 [롤백 승인] / [거절] 버튼을 붙여 승인 대기로 등록한다. 실행은 사람이 누른 뒤에만.
+운영이 아닌 namespace(예: 장애 실험 snip-chaos) 경보에는 사전 검사도 버튼도 없이 이유만 적는다.
 """
 
 import json
@@ -27,6 +28,7 @@ from snip_ops_agent.discord import DiscordError
 log = logging.getLogger("snip_ops_agent.handlers")
 
 REPORT_HISTORY = 100
+PROD_NAMESPACE = "snip-prod"
 
 
 class JobHandler(Protocol):
@@ -39,6 +41,18 @@ class Reporter(Protocol):
 
 def _names(job: Job) -> list[str]:
     return sorted({a.name for a in job.alerts})
+
+
+def non_prod_namespaces(job: Job) -> list[str]:
+    """운영(snip-prod)이 아닌 namespace 라벨 값.
+
+    라벨이 없으면 운영으로 본다 (운영 API 수집 대상에는 namespace 라벨이 없다).
+
+    하나라도 있으면 롤백 버튼을 붙이지 않는다. 운영과 실험 경보가 한 묶음으로 와도 마찬가지다.
+    """
+    return sorted(
+        {ns for a in job.alerts if (ns := a.labels.get("namespace")) and ns != PROD_NAMESPACE}
+    )
 
 
 class LoggingHandler:
@@ -99,7 +113,18 @@ class AgentHandler:
         tag = result.report.rollback_tag
         precheck = None
         components = None
-        if result.report.action == "rollback" and tag and self.approvals is not None:
+        other_ns = non_prod_namespaces(job)
+        if result.report.action == "rollback" and tag and other_ns:
+            # 롤백은 운영 배포(deployctl / snip-prod)를 되돌린다.
+            # 실험 환경 경보로 운영을 건드리지 않게 사전 검사도 하지 않고 버튼도 붙이지 않는다.
+            log.info("rollback button skipped: non-prod namespace=%s tag=%s", other_ns, tag)
+            names = ", ".join(f"`{ns}`" for ns in other_ns)
+            precheck = Precheck(
+                False,
+                f"🧪 운영이 아닌 환경({names})의 경보라 롤백 버튼을 붙이지 않았습니다. "
+                "버튼의 롤백은 운영 배포를 되돌립니다.",
+            )
+        elif result.report.action == "rollback" and tag and self.approvals is not None:
             try:
                 precheck = await self.approvals.precheck(tag)
             except Exception as exc:

@@ -5,7 +5,7 @@
 URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집, 분석 대시보드 API를 제공하며 **DB 모델과 마이그레이션도 이 저장소에서 관리**합니다.
 
 > **Status**
-> v0.4.2 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2)을 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
+> v0.4.4 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2), 앱 안 브라우저 유입 경로 판별(v0.4.3), 무작위 사용자 id(v0.4.4)를 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
 > 스펙 원본은 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) 이며, 진행 상태는 Notion `스닙 서비스 API` 표에서 추적합니다.
 
 <br>
@@ -126,11 +126,30 @@ cd ci && pip install -r requirements-dev.txt && python -m pytest -q
 ruff check app tests ci
 ```
 
+### 6. Mutation test (mutmut, 선택)
+
+코드를 일부러 바꾼 변이(mutant)를 만들어 기존 테스트가 잡는지(killed) 놓치는지(survived) 측정합니다.
+대상과 설정은 `pyproject.toml` 의 `[tool.mutmut]` (services · schemas). mutmut 은 Windows 를 지원하지 않아 WSL · Linux 에서 실행합니다.
+
+```bash
+# WSL (Ubuntu) 에서, 저장소 폴더 기준
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+TZ=UTC HYPOTHESIS_PROFILE=mutmut mutmut run --max-children 8   # 결과는 mutants/ (gitignore)
+mutmut results            # 살아남은 변이 목록
+mutmut show <변이 이름>    # 변이 내용 (diff)
+```
+
+- `TZ=UTC`: 운영 컨테이너와 같은 시간대. 시스템 시간대가 KST 면 시간대 관련 변이를 잡지 못합니다.
+- `HYPOTHESIS_PROFILE=mutmut`: property test 예제를 고정해 실행마다 결과가 흔들리지 않게 합니다.
+- 스펙 퍼징(`tests/test_api_fuzz.py`) 은 mutmut 실행에서 제외합니다.
+- Jenkins: push 마다 돌리지 않고 수동 Job(`ci/Jenkinsfile.mutmut`) 으로 실행합니다.
+
 <br>
 
 ## 📖 API 명세
 
-전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.2)을 기준으로 합니다.
+전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.4)을 기준으로 합니다.
 
 ### 엔드포인트 (8개)
 
@@ -159,7 +178,7 @@ ruff check app tests ci
 
 | 값 | 정체 | 사용처 |
 | --- | --- | --- |
-| `linkId` / `userId` (정수) | DB PK | 관리 API 경로, 프론트 테이블 key |
+| `linkId` / `userId` (정수) | DB PK. 새 `userId` 는 순번이 아닌 무작위 정수(v0.4.4, #73) | 관리 API 경로, 프론트 테이블 key |
 | `code` (`aB3xY9`) | 단축 URL 그 자체 | 리다이렉트 `GET /{code}` 전용 |
 
 ### 사용자 식별
@@ -167,7 +186,7 @@ ruff check app tests ci
 `POST /api/users` 로 닉네임을 등록하거나 기존 닉네임으로 재진입하고, 이후 요청에 헤더를 실어 보냅니다.
 
 ```
-X-User-Id: 7
+X-User-Id: 1546323825
 ```
 
 > **인증이 아니라 식별입니다.** 비밀번호가 없으므로 타인의 닉네임을 입력하면 그 사용자로 진입할 수 있습니다. 실질적 접근 통제 강도는 "닉네임을 아는가"에 달려 있습니다. 인증 도입은 v1.0 과제입니다.

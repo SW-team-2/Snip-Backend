@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# 장애 실험 환경 (#70, #81). dev·prod 와 DB·Secret 이 따로라 지우거나 망가뜨려도 된다.
+# 실험이 끝나면 kubectl delete ns snip-chaos 로 통째로 지운다 (PVC 삭제 정책이 Delete 라 데이터도 지워진다).
+namespace: snip-chaos
+resources:
+  - namespace.yaml
+  - ../../base
+# 실험할 이미지는 kubectl -n snip-chaos set image 로 바꾼다. 여기 값은 처음 적용할 때의 기준 태그로,
+# 운영 k8s 전환 때 이미지(snip-backend 9번, snip-frontend 4번 빌드)와 맞춘다.
+images:
+  - name: hjkim18/snip-backend
+    newTag: prod-9
+  - name: hjkim18/snip-frontend
+    newTag: prod-4
+# 호스트 포트: Prometheus 수집 대상(snip-chaos-api, #76)이 host:5005 를 본다.
+# 웹은 실험에 쓰지 않으므로 호스트 포트를 열지 않는다 (ClusterIP). 5006 은 다른 팀 컨테이너가 쓰고 있다.
+# Funnel 로 공개하지 않는다 (dev 는 5003/5004, prod 는 5001/5002).
+patches:
+  - target: {kind: Service, name: snip-api}
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/nodePort
+        value: 5005
+  - target: {kind: Service, name: snip-web}
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP
+      - op: remove
+        path: /spec/ports/0/nodePort

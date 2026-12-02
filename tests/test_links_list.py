@@ -156,6 +156,67 @@ def test_pagination(client, db_session, me):
     assert [item["code"] for item in data["items"]] == ["page02", "page01"]
 
 
+def test_counts_on_later_page(client, db_session, me):
+    """페이지의 링크마다 자기 클릭 수가 붙는다 (#71: 페이지 링크의 클릭만 따로 센다)."""
+    base = datetime(2026, 9, 1)
+    for i in range(5):
+        make_url(db_session, me, f"cnt{i:02d}", created_at=base + timedelta(days=i), clicks=i)
+
+    items = get(client, me, page=2, pageSize=2).json()["data"]["items"]
+
+    assert [(item["code"], item["totalClicks"]) for item in items] == [("cnt02", 2), ("cnt01", 1)]
+
+
+@pytest.mark.parametrize("sort", ["createdAtDesc", "createdAtAsc", "clicksDesc"])
+def test_other_users_clicks_are_not_counted(client, db_session, me, other, sort):
+    make_url(db_session, me, "mine01", clicks=2)
+    make_url(db_session, other, "theirs", clicks=7)
+
+    items = get(client, me, sort=sort).json()["data"]["items"]
+
+    assert [(item["code"], item["totalClicks"]) for item in items] == [("mine01", 2)]
+
+
+def test_clicks_desc_ties_and_zero_clicks_by_newest_id(client, db_session, me):
+    first = make_url(db_session, me, "tie001", clicks=3)
+    second = make_url(db_session, me, "tie002", clicks=3)
+    make_url(db_session, me, "zero01")
+
+    items = get(client, me, sort="clicksDesc", pageSize=2).json()["data"]["items"]
+    rest = get(client, me, sort="clicksDesc", page=2, pageSize=2).json()["data"]["items"]
+
+    assert second.id > first.id
+    assert [item["code"] for item in items] == ["tie002", "tie001"]
+    assert [(item["code"], item["totalClicks"]) for item in rest] == [("zero01", 0)]
+
+
+@pytest.mark.parametrize("sort", ["createdAtDesc", "createdAtAsc", "clicksDesc"])
+def test_click_count_query_is_scoped(client, db_session, session_factory, me, sort):
+    """clicks 를 읽는 질의는 페이지 링크(IN)나 내 링크(urls 조인)로 범위가 좁혀져야 한다 (#71).
+
+    예전 질의는 clicks 전체를 url_id 로 묶어 링크가 몇 개 없는 사용자도 모든 클릭을 훑었다.
+    """
+    from sqlalchemy import event
+
+    make_url(db_session, me, "scope1", clicks=1)
+    engine = session_factory.kw["bind"]
+    statements = []
+
+    def capture(conn, cursor, statement, *args):
+        statements.append(" ".join(statement.split()))
+
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        assert get(client, me, sort=sort).status_code == 200
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+
+    on_clicks = [s for s in statements if "FROM clicks" in s]
+    assert on_clicks
+    for s in on_clicks:
+        assert "clicks.url_id IN" in s or "JOIN urls ON urls.id = clicks.url_id" in s, s
+
+
 def test_page_beyond_last_returns_empty_items_with_total(client, db_session, me):
     make_url(db_session, me, "only01")
 

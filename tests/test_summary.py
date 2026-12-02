@@ -16,44 +16,10 @@ USER_REQUIRED = {
 LINK_NOT_FOUND = {
     "error": {"code": "LINK_NOT_FOUND", "message": "존재하지 않는 링크입니다.", "field": None}
 }
-SUMMARY_TEXT = "- 인스타그램에서 가장 많이 유입돼요.\n제안: 저녁 시간에 공유해 보세요."
 
 
 def now_utc() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
-
-
-class FakeBlock:
-    type = "text"
-
-    def __init__(self, text):
-        self.text = text
-
-
-class FakeResponse:
-    def __init__(self, text):
-        self.content = [FakeBlock(text)]
-
-
-class FakeClaude:
-    """anthropic.Anthropic 처럼 client.messages.create(...) 로 부를 수 있는 가짜."""
-
-    def __init__(self, text=SUMMARY_TEXT, error=None):
-        self.text = text
-        self.error = error
-        self.calls = []
-        self.messages = self
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.error is not None:
-            raise self.error
-        return FakeResponse(self.text)
-
-
-def use_claude(fake):
-    app.dependency_overrides[get_claude_client] = lambda: fake
-    return fake
 
 
 @pytest.fixture(autouse=True)
@@ -112,26 +78,24 @@ def prompt_of(fake) -> str:
 # --- 접근 제어 ------------------------------------------------------------
 
 
-def test_requires_user_header(client, link):
-    use_claude(FakeClaude())
-
+def test_requires_user_header(client, fake_claude, link):
     res = client.post(f"/api/links/{link.id}/summary")
 
     assert res.status_code == 401
     assert res.json() == USER_REQUIRED
 
 
-def test_unknown_link_404(client, me):
-    use_claude(FakeClaude())
-
+def test_unknown_link_404(client, fake_claude, me):
     res = client.post("/api/links/9999/summary", headers={"X-User-Id": str(me.id)})
 
     assert res.status_code == 404
     assert res.json() == LINK_NOT_FOUND
 
 
-def test_other_users_link_is_404_and_claude_is_not_called(client, db_session, link, other):
-    fake = use_claude(FakeClaude())
+def test_other_users_link_is_404_and_claude_is_not_called(
+    client, db_session, link, other, fake_claude
+):
+    fake = fake_claude
     add_click(db_session, link)
 
     res = post(client, other, link)
@@ -144,21 +108,21 @@ def test_other_users_link_is_404_and_claude_is_not_called(client, db_session, li
 # --- 정상 동작 ------------------------------------------------------------
 
 
-def test_returns_summary_and_calls_claude_once(client, db_session, me, link):
-    fake = use_claude(FakeClaude())
+def test_returns_summary_and_calls_claude_once(client, db_session, me, link, fake_claude):
+    fake = fake_claude
     add_click(db_session, link)
 
     res = post(client, me, link)
 
     assert res.status_code == 200
     data = res.json()["data"]
-    assert data["summary"] == SUMMARY_TEXT
+    assert data["summary"] == fake_claude.text
     assert data["generatedAt"]
     assert len(fake.calls) == 1
     assert fake.calls[0]["model"] == get_settings().summary_model
 
 
-def test_prompt_has_aggregates_but_no_private_values(client, db_session, me):
+def test_prompt_has_aggregates_but_no_private_values(client, db_session, me, fake_claude):
     url = Url(
         user_id=me.id,
         code="pathy1",
@@ -166,7 +130,7 @@ def test_prompt_has_aggregates_but_no_private_values(client, db_session, me):
     )
     db_session.add(url)
     db_session.commit()
-    fake = use_claude(FakeClaude())
+    fake = fake_claude
     add_click(db_session, url, referrer="l.instagram.com", device="mobile", visitor="secret-visitor")
 
     res = post(client, me, url)
@@ -181,8 +145,8 @@ def test_prompt_has_aggregates_but_no_private_values(client, db_session, me):
     assert "/private/path" not in prompt
 
 
-def test_second_call_uses_cache(client, db_session, me, link):
-    fake = use_claude(FakeClaude())
+def test_second_call_uses_cache(client, db_session, me, link, fake_claude):
+    fake = fake_claude
     add_click(db_session, link)
 
     first = post(client, me, link).json()["data"]
@@ -192,11 +156,11 @@ def test_second_call_uses_cache(client, db_session, me, link):
     assert second == first  # 만든 시각도 처음 값 그대로
 
 
-def test_cache_is_per_link(client, db_session, me, link):
+def test_cache_is_per_link(client, db_session, me, link, fake_claude):
     other_link = Url(user_id=me.id, code="second1", original_url="https://example.com")
     db_session.add(other_link)
     db_session.commit()
-    fake = use_claude(FakeClaude())
+    fake = fake_claude
     add_click(db_session, link)
     add_click(db_session, other_link)
 
@@ -206,9 +170,9 @@ def test_cache_is_per_link(client, db_session, me, link):
     assert len(fake.calls) == 2
 
 
-def test_cache_expires_after_ttl(db_session, link):
+def test_cache_expires_after_ttl(db_session, link, fake_claude):
     add_click(db_session, link)
-    fake = FakeClaude()
+    fake = fake_claude
     ttl = get_settings().summary_cache_seconds
     clock_value = [0.0]
 
@@ -225,8 +189,8 @@ def test_cache_expires_after_ttl(db_session, link):
     assert len(fake.calls) == 2
 
 
-def test_no_clicks_returns_message_without_calling_claude(client, me, link):
-    fake = use_claude(FakeClaude())
+def test_no_clicks_returns_message_without_calling_claude(client, me, link, fake_claude):
+    fake = fake_claude
 
     res = post(client, me, link)
 
@@ -248,9 +212,9 @@ def test_missing_api_key_returns_503(client, db_session, me, link):
     assert res.json()["error"]["code"] == "SUMMARY_NOT_CONFIGURED"
 
 
-def test_claude_failure_returns_503_and_is_not_cached(client, db_session, me, link):
+def test_claude_failure_returns_503_and_is_not_cached(client, db_session, me, link, fake_claude):
     add_click(db_session, link)
-    use_claude(FakeClaude(error=RuntimeError("boom: sk-ant-secret")))
+    fake_claude.error = RuntimeError("boom: sk-ant-secret")
 
     failed = post(client, me, link)
 
@@ -259,16 +223,16 @@ def test_claude_failure_returns_503_and_is_not_cached(client, db_session, me, li
     assert body["error"]["code"] == "SUMMARY_UNAVAILABLE"
     assert "boom" not in body["error"]["message"]  # 내부 에러 내용은 숨긴다
 
-    use_claude(FakeClaude())
+    fake_claude.error = None
     retry = post(client, me, link)
 
     assert retry.status_code == 200  # 실패한 결과는 캐시하지 않으므로 다시 시도할 수 있다
-    assert retry.json()["data"]["summary"] == SUMMARY_TEXT
+    assert retry.json()["data"]["summary"] == fake_claude.text
 
 
-def test_empty_claude_answer_returns_503(client, db_session, me, link):
+def test_empty_claude_answer_returns_503(client, db_session, me, link, fake_claude):
     add_click(db_session, link)
-    use_claude(FakeClaude(text="   "))
+    fake_claude.text = "   "
 
     res = post(client, me, link)
 
