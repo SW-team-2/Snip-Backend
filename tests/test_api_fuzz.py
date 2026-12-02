@@ -25,10 +25,7 @@ schema = schemathesis.openapi.from_path(SPEC_PATH)
 schema.app = app
 
 # 알려진 불일치: 별도 Fix 이슈로 고칠 때까지 해당 검사만 뺀다. 고치면 여기서 지운다.
-KNOWN_ISSUES = {
-    # 잘못된 page · pageSize · sort → 422 인데 스펙에 422 응답 없음 (#96)
-    "GET /api/links": [schemathesis.checks.status_code_conformance],
-}
+KNOWN_ISSUES: dict[str, list] = {}
 
 
 @pytest.fixture
@@ -83,7 +80,8 @@ def test_api_matches_spec(case, fuzz_env):
     _point_at_real_data(case, user, link)
     excluded = KNOWN_ISSUES.get(case.operation.label, [])
     if _name_has_outer_space(case):
-        # 스펙에 없는 닉네임 앞뒤 공백 제거 규칙 (#96): 공백 + 30자 → 공백 제거 후 30자로 통과
+        # 닉네임은 앞뒤 공백을 지운 뒤 길이를 잰다 (스펙 description, #96).
+        # JSON Schema maxLength 로는 표현할 수 없어, 공백 + 30자 같은 입력은 거부 검사에서 뺀다
         excluded = excluded + [schemathesis.checks.negative_data_rejection]
     case.call_and_validate(excluded_checks=excluded)
 
@@ -94,7 +92,7 @@ def _name_has_outer_space(case) -> bool:
     return isinstance(name, str) and name != name.strip()
 
 
-# ---------- 알려진 불일치 재현 (고치면 xfail 을 지우고 위 제외 목록에서도 뺀다) ----------
+# ---------- 퍼징으로 찾은 불일치 재발 방지 (#95, #96) ----------
 
 
 @pytest.mark.parametrize(
@@ -116,8 +114,8 @@ def test_405_has_allow_header(client, method, path, allowed):
     assert res.json()["error"]["code"] == "HTTP_405"
 
 
-@pytest.mark.xfail(reason="#96", strict=True)
 def test_list_links_documents_422():
+    # 잘못된 page · pageSize · sort → 422 (#96)
     spec = yaml.safe_load(SPEC_PATH.read_text(encoding="utf-8"))
 
     assert "422" in spec["paths"]["/api/links"]["get"]["responses"]

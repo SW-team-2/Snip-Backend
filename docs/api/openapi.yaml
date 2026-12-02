@@ -126,6 +126,10 @@ paths:
               properties:
                 name:
                   type: string
+                  description: |
+                    앞뒤 공백을 지운 뒤 2~30자. 저장 · 응답 값도 공백을 지운 값이다.
+                    길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 30자를 넘어도 받는다
+                    (예: `" 홍길동 "` → `"홍길동"`, `" "` + 30자 → 30자로 저장).
                   minLength: 2
                   maxLength: 30
                   example: "배한솔"
@@ -210,6 +214,8 @@ paths:
                 $ref: '#/components/schemas/LinkListResponse'
         '401':
           $ref: '#/components/responses/UserRequired'
+        '422':
+          $ref: '#/components/responses/ValidationError'
         '429':
           $ref: '#/components/responses/RateLimited'
 
