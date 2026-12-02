@@ -25,8 +25,6 @@ schema = schemathesis.openapi.from_path(SPEC_PATH)
 schema.app = app
 
 # 알려진 불일치: 별도 Fix 이슈로 고칠 때까지 해당 검사만 뺀다. 고치면 여기서 지운다.
-# 모든 연산 공통: 405 응답에 Allow 헤더 없음 (#95)
-ALWAYS_EXCLUDED = [schemathesis.checks.unsupported_method]
 KNOWN_ISSUES = {
     # 잘못된 page · pageSize · sort → 422 인데 스펙에 422 응답 없음 (#96)
     "GET /api/links": [schemathesis.checks.status_code_conformance],
@@ -83,7 +81,7 @@ def _point_at_real_data(case, user: User, link: Url) -> None:
 def test_api_matches_spec(case, fuzz_env):
     user, link = fuzz_env
     _point_at_real_data(case, user, link)
-    excluded = ALWAYS_EXCLUDED + KNOWN_ISSUES.get(case.operation.label, [])
+    excluded = KNOWN_ISSUES.get(case.operation.label, [])
     if _name_has_outer_space(case):
         # 스펙에 없는 닉네임 앞뒤 공백 제거 규칙 (#96): 공백 + 30자 → 공백 제거 후 30자로 통과
         excluded = excluded + [schemathesis.checks.negative_data_rejection]
@@ -99,14 +97,23 @@ def _name_has_outer_space(case) -> bool:
 # ---------- 알려진 불일치 재현 (고치면 xfail 을 지우고 위 제외 목록에서도 뺀다) ----------
 
 
-@pytest.mark.xfail(reason="#95", strict=True)
-@pytest.mark.parametrize("method", ["PUT", "PATCH", "TRACE"])
-def test_405_has_allow_header(client, method):
-    # RFC 9110: 405 응답에는 허용 메서드를 알리는 Allow 헤더가 있어야 한다.
-    res = client.request(method, "/healthz")
+@pytest.mark.parametrize(
+    ("method", "path", "allowed"),
+    [
+        ("PUT", "/abc123", {"GET", "HEAD"}),
+        ("TRACE", "/abc123", {"GET", "HEAD"}),
+        # GET · POST 가 다른 함수인 경로: 두 메서드 모두 알린다
+        ("PATCH", "/api/links", {"GET", "POST"}),
+        ("PUT", "/api/links/1", {"DELETE"}),
+    ],
+)
+def test_405_has_allow_header(client, method, path, allowed):
+    # RFC 9110: 405 응답에는 허용 메서드를 알리는 Allow 헤더가 있어야 한다 (#95).
+    res = client.request(method, path)
 
     assert res.status_code == 405
-    assert "allow" in res.headers
+    assert set(res.headers["allow"].replace(" ", "").split(",")) == allowed
+    assert res.json()["error"]["code"] == "HTTP_405"
 
 
 @pytest.mark.xfail(reason="#96", strict=True)
