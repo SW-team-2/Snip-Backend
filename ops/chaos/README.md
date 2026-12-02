@@ -101,7 +101,7 @@ tail -f ~/snip-chaos-results/c2-before.log   # Ctrl-C 로 빠져나와도 실험
 
 **개선 전후 비교**: `MODE=before` 로 실행 → 해결(코드 · 설정)을 적용 → 같은 조건으로 `MODE=after` 실행.
 
-**코드로 해결하는 실험(c1 · c3)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
+**코드로 해결하는 실험(c1 · c3 · c5)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
 
 ```bash
 kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
@@ -226,6 +226,39 @@ MODE=after ./c4-db-restore.sh
 ```
 
 참고(클라우드 작업 공간 Postgres 16): 링크 1만 · 클릭 50만 DB 의 덤프는 약 27MB, `pg_restore --clean --if-exists --no-owner` 로 테이블 삭제 뒤 복원하면 행 수와 `alembic_version` 이 그대로 돌아왔다.
+
+## c5 단축 코드 대입 (#75)
+
+```bash
+cd ~/snip-ops/chaos && MODE=before ./c5-code-scan.sh
+```
+
+- 실험 링크 `SEED_LINKS`(100)개를 `c5` + 소문자 · 숫자 2자(1,296개 공간) 코드로 만들고, k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)가 같은 공간을 `SCAN_SEED` 로 섞은 순서로 초당 `SCAN_RATE`(30)건, `SCAN_DURATION`(300)초 동안 대입한다. 전후 비교가 공정하도록 대입은 알림과 상관없이 끝까지 돈다.
+- 공격자와 정상 사용자는 같은 서버에서 들어가 API 에 같은 IP 로 보인다. 프록시 뒤 서로 다른 사용자를 재현하려고 k6 가 `X-Forwarded-For` 를 다르게 보낸다(공격자 `ATTACKER_IP`, 정상 사용자 `USER_IP` 가 초당 `USER_RPS`(1)건 실험 링크 요청).
+- 시작할 때 요청 제한이 MODE 와 맞는지 확인한다. before 에서 429 가 나오거나, after 에서 429 가 없거나 다른 `X-Forwarded-For` 까지 막히면 시작하지 않는다.
+- 결과 파일 끝 **c5 결과** 표: 대입으로 찾아낸 링크 수, 대입 요청 상태별 수(302 · 404 · 429), 정상 사용자 리다이렉트 p95 · p99와 429 수, `snip_rate_limited_total` 증가량, 429 응답 형식(after).
+- **after 에서는 `SnipChaosCodeScan` 이 울리지 않는 것이 정상이다.** 공격 IP 가 404 20번 만에 막혀 404 가 늘지 않는다. `ALERT_TIMEOUT`(기본 `SCAN_DURATION`)이 지나면 넘어간다.
+- 추가 변수: `SCAN_RATE`(30), `SCAN_DURATION`(300), `SEED_LINKS`(100), `SCAN_SEED`(75), `USER_RPS`(1), `ATTACKER_IP` · `USER_IP`, `K6_IMAGE`
+
+**원인**: 단축 코드 공간이 작고 요청 수 제한이 없어, 한 IP 가 코드를 차례로 넣어 남의 링크(원본 URL)를 찾아낼 수 있었다.
+
+**해결 (#75)**: IP 별 요청 제한(`app/core/rate_limit.py`, v0.4.5). `GET /{code}` 초당 10건(순간 20), `/api/*` 초당 20건(순간 40), 1분 안에 404 를 20번 받은 IP 는 10분 동안 `GET /{code}` 차단. 초과하면 429 · `Retry-After`. 서버 설정 `RATE_LIMIT_ENABLED` 로 켜며 **기본은 꺼져 있다** (프록시 뒤에서 방문자 IP 를 구분하지 못하면 모든 방문자가 함께 막힌다). IP 는 uvicorn `FORWARDED_ALLOW_IPS` 가 믿는 프록시의 `X-Forwarded-For` 를 따른다.
+
+**해결 적용 (MODE=after 전)**: before 는 해결 머지 직전 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)에 설정을 켠다.
+
+```bash
+kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-M migrate=hjkim18/snip-backend:dev-M
+kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED=true FORWARDED_ALLOW_IPS=10.244.0.0/16
+kubectl -n snip-chaos rollout status deploy/snip-api
+MODE=after ./c5-code-scan.sh       # SCAN_* 는 before 와 같은 값
+# 끝나면 되돌리기
+kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED- FORWARDED_ALLOW_IPS-
+```
+
+- 시작 점검이 "다른 X-Forwarded-For 도 429" 로 멈추면 NodePort 접속 주소가 `10.244.0.0/16` 밖이다. 실험 API(5005)는 공개하지 않으므로 `FORWARDED_ALLOW_IPS='*'` 로 둔다.
+- **운영에 켜기 전에 확인할 것**: Funnel(tailscale)이 `X-Forwarded-For` 를 붙이는지, Pod 가 어느 주소에서 접속을 받는지. 헤더가 없으면 운영은 꺼 둔다.
+
+참고 (로컬 SQLite API + k6, 기본값): 개선 전 링크 100/100 찾아냄. 개선 후 1/100, 대입 요청 302 1 · 404 20 · 429 580, 정상 사용자 302 20/20 (429 없음).
 
 ## 결과 기록
 

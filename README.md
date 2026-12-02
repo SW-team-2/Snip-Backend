@@ -5,7 +5,7 @@
 URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집, 분석 대시보드 API를 제공하며 **DB 모델과 마이그레이션도 이 저장소에서 관리**합니다.
 
 > **Status**
-> v0.4.4 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2), 앱 안 브라우저 유입 경로 판별(v0.4.3), 무작위 사용자 id(v0.4.4)를 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
+> v0.4.5 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2), 앱 안 브라우저 유입 경로 판별(v0.4.3), 무작위 사용자 id(v0.4.4), IP 별 요청 제한(v0.4.5, 기본 꺼짐)을 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
 > 스펙 원본은 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) 이며, 진행 상태는 Notion `스닙 서비스 API` 표에서 추적합니다.
 
 <br>
@@ -149,7 +149,7 @@ mutmut show <변이 이름>    # 변이 내용 (diff)
 
 ## 📖 API 명세
 
-전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.4)을 기준으로 합니다.
+전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.5)을 기준으로 합니다.
 
 ### 엔드포인트 (8개)
 
@@ -228,7 +228,7 @@ X-User-Id: 1546323825
 
 **에러 코드** — `INVALID_URL` · `CODE_ALREADY_EXISTS` · `INVALID_CODE_FORMAT` · `LINK_NOT_FOUND` · `LINK_EXPIRED` · `LINK_DELETED` · `USER_REQUIRED` · `VALIDATION_ERROR` · `RATE_LIMITED` · `INTERNAL_ERROR`
 
-`LINK_EXPIRED` · `LINK_DELETED` · `RATE_LIMITED` 는 명세에 자리만 잡아 둔 코드로 **현재 응답하지 않습니다.** 만료·삭제된 링크는 `GET /{code}` 가 410 HTML 안내 페이지로 응답하고, 관리 API 에서는 `LINK_NOT_FOUND`(404) 로 처리합니다.
+`LINK_EXPIRED` · `LINK_DELETED` 는 명세에 자리만 잡아 둔 코드로 **현재 응답하지 않습니다.** `RATE_LIMITED`(429)는 서버 설정 `RATE_LIMIT_ENABLED` 로 요청 제한을 켠 환경에서만 나옵니다(기본 꺼짐, v0.4.5). 만료·삭제된 링크는 `GET /{code}` 가 410 HTML 안내 페이지로 응답하고, 관리 API 에서는 `LINK_NOT_FOUND`(404) 로 처리합니다.
 
 DB 컬럼은 snake_case를 유지하며, Pydantic `alias_generator=to_camel` 로 응답에서만 변환합니다.
 
