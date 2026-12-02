@@ -22,7 +22,12 @@ _hypothesis_profile = {"deadline": None}
 if not os.access(os.getcwd(), os.W_OK):
     _hypothesis_profile["database"] = None
 hypothesis_settings.register_profile("snip", **_hypothesis_profile)
-hypothesis_settings.load_profile("snip")
+# mutation test(#88) 용: 같은 예제를 매번 써서 변이마다 결과가 흔들리지 않게 한다.
+# HYPOTHESIS_PROFILE=mutmut mutmut run
+hypothesis_settings.register_profile(
+    "mutmut", parent=hypothesis_settings.get_profile("snip"), derandomize=True, database=None
+)
+hypothesis_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "snip"))
 
 
 @pytest.fixture

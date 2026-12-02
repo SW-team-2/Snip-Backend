@@ -20,6 +20,7 @@ env/
 coverage.xml
 htmlcov/
 .hypothesis/
+mutants/
 
 # SonarQube scanner 작업 폴더
 .scannerwork/
