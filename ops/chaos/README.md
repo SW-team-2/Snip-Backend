@@ -184,6 +184,33 @@ cd ~/snip-ops/chaos && MODE=before ./c3-user-spoof.sh
 
 **남은 위험**: 이미 있는 순번 id 사용자(운영 몇 명)는 그대로 노출된다. 또 `POST /api/users` 는 이미 있는 닉네임이면 그 사용자를 돌려주므로(재방문), 남의 닉네임을 알면 그 사람의 id 를 받을 수 있다. 서명 토큰도 이 문제는 막지 못한다. 완전히 막으려면 비밀번호 같은 로그인 수단이 필요하다(범위 밖, 팀 논의).
 
+## c4 DB 파괴와 백업 복구 (#74)
+
+```bash
+cd ~/snip-ops/chaos && MODE=before ./c4-db-restore.sh          # a(테이블 삭제) · b(볼륨 삭제)
+PHASES="a" MODE=before ./c4-db-restore.sh                       # 단계 하나만
+```
+
+- **실험 환경의 데이터를 모두 지운다. 다른 실험(c1 · c2 · c3 · c5)을 끝낸 뒤 마지막에 실행한다.** c1 의 대량 데이터도 지워지므로 c1 을 다시 돌릴 때는 `SEED=1`(기본)로 다시 채운다.
+- a: `clicks` · `urls` · `users` · `alembic_version` 테이블 삭제. b: `snip-db` 를 내리고 PVC `data-snip-db-0` 삭제 → 빈 DB 로 다시 시작.
+- 단계마다 실험 링크를 새로 만들고 트래픽(클릭 쓰기)을 흘린 상태에서 장애를 만든다. 데이터가 사라지면 실험 링크도 없으므로 복구는 `/healthz` 로 확인한다.
+- 복구: before 는 백업이 없어 API 재시작(마이그레이션)으로 빈 테이블만 만든다. after 는 `c4-restore-job.yaml` 로 가장 최근 백업에서 복원한다.
+- 결과 파일 끝 **c4 측정** 표: 단계별 복구 시간(RTO), 장애 직전 → 복구 뒤 행 수(users · urls · clicks), 마지막 백업 이후 시간(RPO), 복원한 백업 파일.
+- 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
+
+**해결 적용 (MODE=after 전, 팀 확인 후)**: 10분마다 `pg_dump` 백업. 백업은 DB 와 다른 PVC 에 두고, StorageClass `local-path-retain`(삭제 정책 Retain)이라 PVC 나 namespace 를 지워도 볼륨이 남는다.
+
+```bash
+kubectl get sc local-path -o jsonpath='{.provisioner}'; echo      # rancher.io/local-path 인지 확인
+kubectl apply --dry-run=server -f ~/snip-ops/chaos/c4-backup.yaml  # 먼저 검사
+kubectl apply -f ~/snip-ops/chaos/c4-backup.yaml
+kubectl -n snip-chaos create job --from=cronjob/snip-db-backup snip-db-backup-first
+kubectl -n snip-chaos logs job/snip-db-backup-first                # BACKUP /backup/snip-....dump
+MODE=after ./c4-db-restore.sh
+```
+
+참고(클라우드 작업 공간 Postgres 16): 링크 1만 · 클릭 50만 DB 의 덤프는 약 27MB, `pg_restore --clean --if-exists --no-owner` 로 테이블 삭제 뒤 복원하면 행 수와 `alembic_version` 이 그대로 돌아왔다.
+
 ## 결과 기록
 
 `~/snip-chaos-results/<실험>-<before|after>-<시각>.md` 가 만들어진다. 맨 위에 MODE · namespace · 이미지가 있고, 그 아래는 #31 과 같다.
