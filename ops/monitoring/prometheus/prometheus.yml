@@ -18,6 +18,11 @@ scrape_configs:
   # Pod 목록은 쿠버네티스 API 로 찾고, 지표도 API 서버를 거쳐(pods/proxy) 가져온다.
   # 그래서 이 컨테이너가 다른 노드의 Pod IP 에 직접 닿을 필요가 없다 (권한: ops/k8s/ops-access/rbac.yaml).
   # instance · pod 라벨은 Pod 이름. 기존 규칙·대시보드·MCP 는 모두 sum 으로 합치므로 그대로 동작한다.
+  #
+  # 개발 환경(snip-dev)도 같은 job 에서 찾되, job 이름에 -dev 를 붙여 따로 둔다 (snip-api-dev 등).
+  # 부하 테스트(loadtest/, 대상 snip-dev)를 Grafana 로 보기 위해서다. 경보 규칙 · 대시보드 · MCP 는
+  # job="snip-api" 처럼 운영 job 이름으로 거르므로 개발 수치가 섞이지 않고 경보도 울리지 않는다.
+  # namespace 라벨도 붙인다 (ops-agent 는 snip-prod 가 아닌 경보에 롤백 버튼을 달지 않는다).
   - job_name: snip-api
     scheme: https
     authorization:
@@ -32,7 +37,7 @@ scrape_configs:
         tls_config:
           ca_file: /run/secrets/k8s_ca.crt
         namespaces:
-          names: [snip-prod]
+          names: [snip-prod, snip-dev]
         selectors:
           - role: pod
             label: app.kubernetes.io/name=snip-api
@@ -56,6 +61,12 @@ scrape_configs:
         target_label: pod
       - source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: snip-dev
+        target_label: job
+        replacement: snip-api-dev
 
   # 클릭 Write-behind 저장 작업자 (ops/k8s/app/base/click-writer.yaml). snip-api 와 같은 방식(API 서버 경유).
   # Stream 에 쌓인 클릭 수(snip_click_stream_length)로 저장이 밀리는지 본다.
@@ -73,7 +84,7 @@ scrape_configs:
         tls_config:
           ca_file: /run/secrets/k8s_ca.crt
         namespaces:
-          names: [snip-prod]
+          names: [snip-prod, snip-dev]
         selectors:
           - role: pod
             label: app.kubernetes.io/name=snip-click-writer
@@ -94,6 +105,12 @@ scrape_configs:
         target_label: instance
       - source_labels: [__meta_kubernetes_pod_name]
         target_label: pod
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: snip-dev
+        target_label: job
+        replacement: snip-click-writer-dev
 
   # DB 복제 (CloudNativePG 클러스터 snip-pg). 인스턴스마다 오퍼레이터 내장 exporter(포트 metrics, 9187).
   # 복제 지연(cnpg_pg_replication_lag), 연결 수, primary 여부 등을 본다.
@@ -111,7 +128,7 @@ scrape_configs:
         tls_config:
           ca_file: /run/secrets/k8s_ca.crt
         namespaces:
-          names: [snip-prod]
+          names: [snip-prod, snip-dev]
         selectors:
           - role: pod
             label: cnpg.io/cluster=snip-pg
@@ -136,6 +153,12 @@ scrape_configs:
         target_label: role
       - source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - source_labels: [__meta_kubernetes_namespace]
+        regex: snip-dev
+        target_label: job
+        replacement: snip-db-dev
 
   - job_name: prometheus
     static_configs:

@@ -51,10 +51,12 @@ kubectl -n snip-dev scale deploy/snip-api --replicas=1
 | `base/db-backup.yaml` | 매일 04:00 pg_dump → 백업 노드(sogang015)에 7일치 보관. 되살리기는 RUNBOOK |
 | `scale-out.sh` | 지금 이미지를 유지한 채 매니페스트 적용. DB 를 옮기기 전에는 DB 복제를 건너뜀 |
 | `migrate-db.sh` | 단일 PostgreSQL → snip-pg 로 데이터 이전 (백업 · 행 수 비교 · Service 전환) |
+| `stage.sh` | 부하 테스트 단계 전환(개발 환경) · 측정 데이터 채우기 |
 
 ### 적용 순서 (dev 먼저, 같은 순서로 prod)
 ```bash
 # 0. 워커 참여 · 역할 라벨 (../cluster/README.md), 모니터링 RBAC · 토큰 (../../monitoring/README.md)
+# 기준선 측정은 여기서 (loadtest/README.md 5장 ①). 아래부터는 API 가 4개가 된다
 # 1. 로드 밸런서
 bash ../gateway/install.sh                 # 한 번만
 # 2~3. Redis Sentinel · Write-behind 가 들어간 백엔드 이미지를 먼저 배포한다 (main/deploy 머지 → Jenkins)
@@ -70,8 +72,7 @@ bash ../cnpg/install.sh                    # 한 번만
 ### 주의
 - **`kubectl apply -k overlays/<env>`를 그대로 쓰지 않습니다.** overlay 의 이미지 태그는 처음 값이라 옛 버전으로 롤아웃됩니다.
 - Gateway 로 넘어가는 순간(API Service 가 NodePort → ClusterIP) 호스트 포트를 잠깐 비웠다가 nginx 가 받습니다. 수 초 끊길 수 있습니다.
-- 단계별로 효과를 재려면 기능을 환경변수로 끌 수 있습니다.
-  - 캐시·큐 끄기: `kubectl -n snip-dev set env deploy/snip-api REDIS_SENTINELS-`
-  - 큐만 끄기: `CLICK_WRITE_MODE=direct`
+- 단계별 성능 측정(부하 테스트)은 `./stage.sh lb|cache|full` 로 개발 환경의 기능을 켜고 끕니다. 절차: `loadtest/README.md` 5장.
+  **기준선은 `scale-out.sh dev` 전에** 재야 합니다.
 - 장애 실험 환경(snip-chaos) overlay 가 `snip-api` Service 의 nodePort 를 패치하고 있다면 NginxProxy 의 nodePort 패치로 바꿔야 합니다 (overlays/dev 참고).
 - DB 연결: API 4 × 15 + click-writer 2 × 15 = 최대 90. snip-pg 의 `max_connections` 는 200 입니다.

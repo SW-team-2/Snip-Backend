@@ -58,17 +58,16 @@
 
 ### 데이터 준비 (측정할 때마다 매번)
 
-Jenkins 서버의 이 레포 폴더에서 실행합니다.
+Jenkins 서버의 이 레포 폴더에서 실행합니다. 팀 서버의 `ops/k8s/app/stage.sh` 가 지금 DB(단일 PostgreSQL 이든 복제 primary 든)에 넣고, 링크 캐시도 비웁니다.
 
 ```bash
-ssh <계정>@<팀서버IP> \
-  "docker exec -i snip-dev-db psql -U snip -d snip -v links=10000 -v clicks=500000 -v skew=3" \
+ssh <계정>@<팀서버IP> "~/Snip-Backend/ops/k8s/app/stage.sh seed 10000 500000 3" \
   < loadtest/seed.sql
 ```
 
-- `-U`, `-d` 는 개발용 `.env` 의 `POSTGRES_USER`, `POSTGRES_DB` 값입니다.
-- `links`, `skew` 는 k6 의 `LINKS`, `SKEW` 와 **같은 값**이어야 합니다.
+- 숫자는 순서대로 링크 수, 클릭 수, 쏠림(`skew`)입니다. 링크 수 · 쏠림은 k6 의 `LINKS`, `SKEW` 와 **같은 값**이어야 합니다.
 - 기본값(링크 1만, 클릭 50만)은 로컬에서 약 5초 걸립니다.
+- 캐시를 비우는 이유: `seed.sql` 은 테스트 링크를 지우고 새 번호로 다시 만듭니다. 캐시에 옛 번호가 남으면 그동안의 클릭이 저장되지 않습니다.
 
 ### 부하테스트
 
@@ -83,7 +82,7 @@ MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
 ./loadtest/run.sh soak baseline                  # 30분 유지
 ```
 
-결과는 `loadtest/results/<날짜시각>-<라벨>-<종류>-<묶음>.json` 으로 저장됩니다. 라벨은 단계마다 `baseline`, `lb`, `cache`, `replica` 처럼 바꿔 주세요.
+결과는 `loadtest/results/<날짜시각>-<라벨>-<종류>-<묶음>.json` 으로 저장됩니다. 라벨은 단계마다 `baseline`, `lb`, `cache`, `writebehind`, `replica` 로 바꿔 주세요 (5장).
 
 ### 그래프로 보기 (k6 웹 대시보드)
 
@@ -106,65 +105,77 @@ MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
 
 1. **k6 는 Jenkins 서버에서** 실행합니다. 팀 서버에서 돌리면 k6 가 CPU 를 나눠 써서 서버 성능이 낮게 나옵니다.
 2. **측정 전마다 `seed.sql` 을 다시 실행**합니다. 테스트 중에 링크와 클릭이 계속 늘어나기 때문입니다.
-3. **한 번에 하나씩** 도입하고 측정합니다: 기준선 → +로드밸런서 → +캐시 → +DB 복제
+3. **한 번에 하나씩** 도입하고 측정합니다: 기준선 → +로드밸런서 → +캐시 → +Write-behind → +DB 복제 (5장)
 4. **아키텍처 외의 설정은 바꾸지 않습니다** (uvicorn 워커 수, DB 연결 풀 크기 등). 바꾸면 효과의 원인을 구분할 수 없습니다.
 5. **k6 버전을 고정**합니다. 처음 실행할 때 출력되는 버전으로 `K6_IMAGE=grafana/k6:<버전>` 을 지정하세요.
 6. 같은 테스트를 **3번 돌려 중간값**을 씁니다.
 
 ---
 
-## 4. 지금(기준선) 함께 기록할 서버 지표
+## 4. 함께 기록할 서버 지표
 
-k6 결과만으로는 **어디가 병목인지** 알 수 없습니다. 테스트하는 동안 아래 값을 함께 기록합니다. 모두 **지금 구조에서 바로** 볼 수 있습니다.
+k6 결과만으로는 **어디가 병목인지** 알 수 없습니다. 테스트하는 동안 아래 값을 함께 기록합니다.
 
 | 대상 | 지표 | 확인 방법 |
 | --- | --- | --- |
 | k6 | RPS, p50 · p95 · p99, 에러율 | `results/*.json`, `results/*.html`(시간별 그래프), 실행 화면 |
-| 백엔드 | 요청 수, 응답 시간, 통계 집계 시간 | `GET /metrics` (Prometheus 형식) |
-| 백엔드 · DB 컨테이너 | CPU, 메모리 | 팀 서버에서 `docker stats snip-dev-api snip-dev-db` |
-| DB | 현재 연결 수 | `docker exec snip-dev-db psql -U snip -d snip -c "select count(*) from pg_stat_activity"` |
+| 백엔드 | 요청 수, 응답 시간, 통계 집계 시간 | Grafana Explore → Prometheus, `job="snip-api-dev"` (Pod 마다 수집. 5장 쿼리 참고) |
+| 서버 | CPU, 메모리 | 각 서버에서 `top` (쿠버네티스 Pod 별 CPU 는 metrics-server 가 없어 아직 못 봅니다) |
+| DB | 현재 연결 수 | 팀 서버에서 아래 명령 |
+
+```bash
+# DB 복제로 옮기기 전 (단일 PostgreSQL)
+kubectl -n snip-dev exec snip-db-0 -c snip-db -- sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select count(*) from pg_stat_activity"'
+# 옮긴 뒤 (primary)
+kubectl -n snip-dev exec "$(kubectl -n snip-dev get pod -l cnpg.io/instanceRole=primary -o name)" -c postgres -- \
+  psql -d snip -c "select count(*) from pg_stat_activity"
+```
 
 > **아직 설정되지 않은 것**: 느린 쿼리 집계(`pg_stat_statements`)는 PostgreSQL 설정을 바꿔야 켜집니다. 통계 API 가 병목으로 보이면 그때 추가합니다.
 
 ---
 
-## 5. 확장 후에 추가할 측정 (아직 구현되지 않음)
+## 5. 단계별 측정 (인프라 확장)
 
-각 기술을 **도입한 다음에** 2장의 같은 명령으로 측정하고, 아래 항목을 추가로 확인합니다.
-지금은 해당 기능이 없으므로 측정할 수 없습니다.
+설계는 [`docs/infra.md`](../docs/infra.md) 5장입니다. 단계를 하나씩 켜며 같은 명령(2장)으로 재고, 라벨을 단계 이름으로 바꿉니다.
+단계 전환은 팀 서버에서 `ops/k8s/app/stage.sh` 로 합니다 (개발 환경 전용).
 
-![확장 후 URL 리다이렉션 구조: 로드밸런서 → 웹 서버 여러 대 → 캐시 · 데이터베이스](snip.drawio.png)
+| 단계 | 만드는 법 | 라벨 | 추가로 볼 것 |
+| --- | --- | --- | --- |
+| ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 | `baseline` | |
+| ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` | `lb` | Pod 별 요청 분배 |
+| ③ + 읽기 캐시 | `./stage.sh cache` | `cache` | 캐시 적중률 |
+| ④ + Write-behind | `./stage.sh full` | `writebehind` | 클릭 큐 길이 |
+| ⑤ + DB 복제 | `migrate-db.sh dev` 후 `./stage.sh full` | `replica` | 복제 지연, failover 시간 |
 
-목표 구조입니다. 사용자의 `GET /{code}` 요청을 로드밸런서가 여러 웹 서버로 나누고, 웹 서버는 캐시를 먼저 조회한 뒤 없으면 데이터베이스를 조회합니다. 데이터베이스는 주 DB(쓰기)와 복제 DB(읽기)로 나눕니다. 현재는 웹 서버 1개와 데이터베이스 1개만 있습니다.
+```bash
+# 팀 서버에서
+cd ~/Snip-Backend/ops/k8s/app
+./stage.sh status        # 지금 단계 확인 (측정 전에 꼭)
+./stage.sh lb            # API 가 다시 뜬다 (1~2분)
+```
 
-### 로드밸런서 + 백엔드 여러 대 (미구현)
+- 단계를 바꾼 뒤에는 **데이터를 다시 채우고**(2장) 측정합니다.
+- 측정이 끝나면 `./stage.sh full` 로 돌려 둡니다.
 
-- 비교: 기준선 대비 **최대 RPS 증가량**, p95 변화
-- 추가 지표: **백엔드별 요청 분배 비율** (로드밸런서 로그 또는 각 백엔드의 `/metrics`)
-- 주의: 같은 팀 서버 안에서 백엔드를 늘리면 CPU 를 나눠 쓰므로, **서버 CPU 코어 수 이상으로는 늘지 않습니다.** DB 가 먼저 한계에 도달하면 백엔드를 늘려도 RPS 가 오르지 않는데, 이것도 중요한 결과입니다.
+### 지표 (Grafana Explore → Prometheus)
 
-### 캐시 (미구현)
+개발 환경은 job 이름 끝에 `-dev` 가 붙습니다 (`snip-api-dev`, `snip-click-writer-dev`, `snip-db-dev`). 운영 경보에는 섞이지 않습니다.
 
-- 비교: `MIX=read` 와 `mixed` 의 리다이렉트 p95, 최대 RPS
-- 추가 지표: **캐시 적중률**(hit ratio), 캐시 메모리 사용량, **DB 조회 감소량**
-- 측정 절차 추가:
-  - **캐시가 비어 있을 때**와 **채워진 뒤**를 나눠서 기록합니다. 섞어서 평균을 내면 효과가 흐려집니다.
-  - 채워진 상태 측정: `smoke` 또는 짧은 `load` 로 먼저 워밍업한 뒤 본 측정을 시작합니다.
-  - 비어 있는 상태 측정: 캐시를 비운 직후 바로 측정합니다.
-- 주의: 캐시를 도입해도 리다이렉트마다 **클릭 저장(쓰기)은 그대로 DB 로 갑니다.** 읽기만 줄어든다는 점을 결과 해석에 반영하세요.
+| 보는 것 | 쿼리 |
+| --- | --- |
+| Pod 별 요청 분배 (②) | `sum by (pod) (rate(snip_http_requests_total{job="snip-api-dev"}[1m]))` |
+| 캐시 적중률 (③) | `sum(rate(snip_redirect_cache_total{job="snip-api-dev", result="hit"}[5m])) / sum(rate(snip_redirect_cache_total{job="snip-api-dev", result=~"hit\|miss"}[5m]))` |
+| 클릭 큐 길이 · 처리 속도 (④) | `max(snip_click_stream_length{job="snip-click-writer-dev"})`, `sum(rate(snip_click_writer_events_total{job="snip-click-writer-dev", result="saved"}[1m]))` |
+| 큐를 못 써서 DB 에 바로 저장한 클릭 (④) | `sum(rate(snip_click_queue_total{job="snip-api-dev", result="fallback"}[1m]))` |
+| 복제 지연 (⑤) | `max(cnpg_pg_replication_lag{job="snip-db-dev"})` |
 
-### DB 복제 (미구현)
-
-주 DB(쓰기) 1개 + 복제 DB(읽기) 여러 개. 모든 DB 가 같은 데이터를 가지며, 읽기 요청을 복제 DB 로 나눕니다.
-
-- 비교: `MIX=read` 의 최대 RPS, `mixed` 의 통계 · 목록 API p95
-- 추가 지표: **DB 별 CPU · 연결 수**(읽기가 복제 DB 로 실제로 나뉘는지), **복제 지연**(주 DB 에서 `select application_name, replay_lag from pg_stat_replication`)
-- 측정 절차 추가:
-  - `seed.sql` 은 **주 DB 에만** 실행합니다. 복제 DB 에는 자동으로 전달되며, 복제 지연이 0 에 가까워진 뒤 측정을 시작합니다.
-- 주의:
-  - 리다이렉트마다 **클릭 저장(쓰기)은 주 DB 로 갑니다.** 복제는 쓰기를 줄여 주지 않으므로 `MIX=write` 는 거의 변하지 않는 것이 정상입니다.
-  - 복제가 늦으면 **방금 만든 링크가 복제 DB 에 아직 없어** 리다이렉트가 404 가 될 수 있습니다. 이런 404 가 나오는지 에러율로 확인합니다.
-  - 캐시와 효과가 겹칩니다(둘 다 읽기를 줄임). 캐시를 넣은 뒤 복제를 추가하면, 복제의 추가 효과는 캐시가 놓친 읽기(통계 · 목록 등)에서 주로 나타납니다.
+### 주의
+- **캐시 (③)**: 비어 있을 때와 채워진 뒤를 나눠 기록합니다. `seed` 직후가 빈 상태이고, `smoke` 로 데운 뒤가 채워진 상태입니다. ③에서는 클릭 저장이 아직 DB 로 바로 가므로 **읽기만** 줄어듭니다.
+- **Write-behind (④)**: 클릭은 약 1초 늦게 DB 에 들어갑니다. 측정이 끝난 뒤 큐 길이가 0 으로 돌아오는지 확인합니다. 계속 쌓이면 click-writer 가 따라가지 못한 것이고, 이것도 결과입니다.
+- **DB 복제 (⑤)**: 리다이렉트 · 생성 · 목록은 primary, **통계만 replica** 를 읽습니다. 그래서 효과는 주로 통계 API 와 primary 의 CPU 에서 보입니다. failover 는 측정 중 `kubectl -n snip-dev delete pod <primary>` 로 primary 를 죽이고, 에러가 난 시간(RTO)과 잃은 클릭 수(RPO)를 기록합니다.
+- 같은 서버 5대 안에서의 결과입니다. **DB 가 먼저 한계에 도달하면** API 를 늘려도 RPS 가 오르지 않는데, 이것도 중요한 결과입니다.
 
 ---
 
@@ -176,9 +187,10 @@ k6 결과만으로는 **어디가 병목인지** 알 수 없습니다. 테스트
 | --- | --- | --- | --- | --- | --- | --- |
 | 1차 측정 (2026-11-12, 문제 발견용) | 약 247 | 4.9ms | 24.1ms | 약 245 | 약 200 (교착으로 중단) | load 0% |
 | 기준선 (현재) | | | | | | |
-| + 로드밸런서 (미구현) | | | | | | |
-| + 캐시 (미구현) | | | | | | |
-| + DB 복제 (미구현) | | | | | | |
+| ② + 로드밸런서 · API 4 | | | | | | |
+| ③ + 읽기 캐시 | | | | | | |
+| ④ + Write-behind | | | | | | |
+| ⑤ + DB 복제 | | | | | | |
 
 - 최대 RPS: `stress` 가 중단된 시점의 초당 요청 수. 끝까지 통과하면 `MAX_RATE` 를 올려서 다시 측정합니다.
 - 1차 측정은 쓰기 과부하 뒤 서버가 회복하지 못하는 문제를 발견한 측정입니다. 원본 결과와 분석은 [`reports/2026-11-12-baseline/`](reports/2026-11-12-baseline/README.md) 에 있으며, 수정 후 기준선을 다시 측정합니다.

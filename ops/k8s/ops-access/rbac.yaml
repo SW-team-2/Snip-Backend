@@ -107,6 +107,24 @@ metadata: {name: snip-prometheus, namespace: snip-prod}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-prometheus}
 subjects: [{kind: ServiceAccount, name: snip-prometheus, namespace: snip-prod}]
 ---
+# 개발 환경(snip-dev)도 같은 권한으로 수집한다 (부하 테스트 측정용, prometheus.yml 의 job *-dev).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-prometheus, namespace: snip-dev}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-prometheus, namespace: snip-dev}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-prometheus}
+subjects: [{kind: ServiceAccount, name: snip-prometheus, namespace: snip-prod}]
+---
 apiVersion: v1
 kind: Secret
 metadata:

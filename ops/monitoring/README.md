@@ -243,6 +243,7 @@ API Pod 가 여러 노드에 흩어지면 NodePort(5001) 한 곳으로는 지표
 | 로그 (`container="snip-api"`) | `loki.source.kubernetes` 로 API 의 pods/log 를 읽음 | `pod` 추가 |
 
 - 같은 방식으로 `snip-click-writer`(클릭 큐 길이 · 저장 실패)와 `snip-db`(CloudNativePG, 복제 지연)도 수집합니다. 경보: `SnipClickBacklog`, `SnipDbReplicationLag`.
+- 개발 환경(snip-dev)도 수집합니다(부하 테스트 측정용). job 이름 끝에 `-dev` 가 붙어(`snip-api-dev` 등) 운영 경보 · 대시보드 · MCP 에 섞이지 않습니다. 권한은 `rbac.yaml` 의 snip-dev Role 입니다 (바꾼 뒤 `kubectl apply -f rbac.yaml`).
 - 로그: DB 복제 후 PostgreSQL 컨테이너 이름은 `postgres` 지만 기존처럼 `container="snip-db"` 로 남깁니다. click-writer 로그는 `container="click-writer"`.
 - 기존 규칙·대시보드·MCP 쿼리는 `sum` 으로 합치므로 그대로 동작합니다. `SnipApiDown`은 "모든 Pod 수집 실패 또는 Pod 없음"으로 바꿨습니다.
 - `instance` 값이 Pod 이름으로 바뀌어 이전 시리즈(`snip-api:8000`)와는 이어지지 않습니다.
