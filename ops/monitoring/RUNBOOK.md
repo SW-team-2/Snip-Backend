@@ -150,3 +150,73 @@ cd ~/snip-backend
 - replica 하나가 계속 뒤처지면 다시 만든다: `kubectl -n snip-prod delete pod <replica Pod>` (오퍼레이터가 primary 에서 다시 복제한다). 동기 replica 가 하나 남아 있으면 쓰기는 계속된다.
 - 노드 디스크가 찼으면 노드부터 정리한다 (local-path 볼륨은 노드 디스크를 쓴다).
 
+
+## DB 백업에서 되살리기
+
+경보가 아니라 사고 대응 절차다. 잘못된 쿼리 · 실수로 데이터가 지워졌을 때 쓴다.
+**복제(replica)로는 되살릴 수 없다.** 지운 것도 replica 에 바로 복사되기 때문이다. 매일 04:00 백업(`ops/k8s/app/base/db-backup.yaml`, 7일치)으로 되돌린다.
+백업 이후에 생긴 데이터(링크 · 클릭)는 사라진다. 팀과 상의한 뒤 진행한다.
+
+**확인**
+```bash
+NS=snip-prod
+kubectl -n $NS get cronjob snip-pg-backup      # LAST SCHEDULE: 마지막 백업 시각
+kubectl -n $NS get jobs -l app.kubernetes.io/name=snip-pg-backup 2>/dev/null; kubectl -n $NS get jobs
+kubectl -n $NS logs job/<최근 Job>             # "백업 완료: ..." 와 파일 목록
+```
+
+**되살리기**
+```bash
+NS=snip-prod
+
+# 0. 지금 상태도 남겨 둔다 (되살리기가 잘못돼도 돌아올 수 있게)
+kubectl -n $NS create job --from=cronjob/snip-pg-backup backup-before-restore
+kubectl -n $NS wait --for=condition=complete job/backup-before-restore --timeout=600s
+
+# 1. 백업 파일이 있는 노드에 작업용 Pod 를 띄운다
+kubectl -n $NS apply -f - <<'POD'
+apiVersion: v1
+kind: Pod
+metadata: {name: pg-restore}
+spec:
+  nodeSelector: {snip.io/backup: "true"}
+  securityContext: {runAsNonRoot: true, runAsUser: 26, runAsGroup: 26}
+  containers:
+    - name: pg
+      image: ghcr.io/cloudnative-pg/postgresql:16
+      command: [sleep, "7200"]
+      env:
+        - {name: PGHOST, value: snip-pg-rw}
+        - {name: PGDATABASE, value: snip}
+        - {name: PGUSER, valueFrom: {secretKeyRef: {name: snip-pg-app, key: username}}}
+        - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: snip-pg-app, key: password}}}
+      volumeMounts: [{name: backup, mountPath: /backup}]
+  volumes: [{name: backup, persistentVolumeClaim: {claimName: snip-pg-backup}}]
+POD
+kubectl -n $NS wait --for=condition=Ready pod/pg-restore --timeout=120s
+kubectl -n $NS exec pg-restore -- ls -lh /backup          # 되돌릴 파일 고르기
+
+# 2. API 를 멈추고, 큐에 남은 클릭이 저장될 때까지 기다린 뒤 click-writer 도 멈춘다
+#    (복원 뒤에 남은 클릭이 없어진 링크를 가리키면 저장이 계속 실패한다)
+kubectl -n $NS scale deploy/snip-api --replicas=0
+MASTER=$(kubectl -n $NS exec snip-redis-0 -c sentinel -- redis-cli -p 26379 sentinel get-master-addr-by-name snip | head -1 | cut -d. -f1)
+kubectl -n $NS exec "$MASTER" -c redis -- redis-cli xlen snip:clicks   # 0 이 될 때까지 반복
+kubectl -n $NS scale deploy/snip-click-writer --replicas=0
+
+# 3. 복원 (기존 테이블을 지우고 백업 내용으로 다시 만든다. 한 트랜잭션이라 실패하면 그대로)
+kubectl -n $NS exec pg-restore -- pg_restore --clean --if-exists --no-owner --role=snip \
+  --single-transaction -d snip /backup/snip-<시각>.dump
+
+# 4. 링크 캐시를 비운다 (캐시에 백업 이후 상태가 남아 있으면 최대 5분간 어긋난다)
+kubectl -n $NS exec "$MASTER" -c redis -- sh -c \
+  "redis-cli --scan --pattern 'snip:link:*' | xargs -r redis-cli del"
+
+# 5. 다시 켜고 정리
+kubectl -n $NS scale deploy/snip-click-writer --replicas=2
+kubectl -n $NS scale deploy/snip-api --replicas=4
+kubectl -n $NS rollout status deploy/snip-api --timeout=420s
+kubectl -n $NS delete pod pg-restore
+```
+
+- alembic 리비전이 백업 이후에 올라갔다면, API 가 켜질 때 initContainer(migrate)가 다시 올린다.
+- 백업 Job 실패는 경보가 없다 (Job 지표를 모으는 kube-state-metrics 가 없음). 주 1회 위 "확인"으로 본다.

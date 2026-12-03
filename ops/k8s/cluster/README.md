@@ -65,14 +65,16 @@ kubectl -n snip-prod get --raw "/api/v1/namespaces/snip-prod/pods/<워커의 api
 | `snip.io/ingress=true` | sogang004 | Gateway nginx (`gateway/install.sh` 가 컨트롤 플레인에 자동으로 붙임) |
 | `snip.io/db=true` | sogang011 · 013 · 014 | PostgreSQL 인스턴스 3개 (노드당 하나) |
 | `snip.io/redis=true` | sogang011 · 013 · 014 | Redis + Sentinel 3개 (노드당 하나) |
+| `snip.io/backup=true` | sogang015 | DB 매일 백업 파일 (DB 노드가 아닌 곳에 두어 DB 와 함께 사라지지 않게) |
 
 ```bash
 for n in <sogang011 노드> <sogang013 노드> <sogang014 노드>; do
   kubectl label node "$n" snip.io/db=true snip.io/redis=true --overwrite
 done
-kubectl get nodes -L snip.io/ingress,snip.io/db,snip.io/redis
+kubectl label node <sogang015 노드> snip.io/backup=true --overwrite
+kubectl get nodes -L snip.io/ingress,snip.io/db,snip.io/redis,snip.io/backup
 ```
-API · click-writer 는 라벨 없이 워커에 고르게 퍼집니다(컨트롤 플레인은 피함).
+API · click-writer · 프론트는 라벨 없이 워커에 고르게 퍼집니다(가능하면 컨트롤 플레인은 피함).
 
 ### 노드 빼기
 ```bash

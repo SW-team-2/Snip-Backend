@@ -48,6 +48,7 @@ kubectl -n snip-dev scale deploy/snip-api --replicas=1
 | `base/redis.yaml` | Redis StatefulSet 3개(redis + sentinel). 캐시 · 클릭 큐 |
 | `base/click-writer.yaml` | 클릭 큐를 묶어서 DB 에 저장하는 작업자 (API 와 같은 이미지) |
 | `base/db.yaml` | CloudNativePG 클러스터 snip-pg (primary 1 + replica 2) + Service db |
+| `base/db-backup.yaml` | 매일 04:00 pg_dump → 백업 노드(sogang015)에 7일치 보관. 되살리기는 RUNBOOK |
 | `scale-out.sh` | 지금 이미지를 유지한 채 매니페스트 적용. DB 를 옮기기 전에는 DB 복제를 건너뜀 |
 | `migrate-db.sh` | 단일 PostgreSQL → snip-pg 로 데이터 이전 (백업 · 행 수 비교 · Service 전환) |
 
@@ -62,7 +63,7 @@ bash ../gateway/install.sh                 # 한 번만
 # 4. DB 복제
 bash ../cnpg/install.sh                    # 한 번만
 ./make-secret.sh dev                       # snip-pg-app 생성
-./migrate-db.sh dev                        # 다운타임 수 분
+./migrate-db.sh dev                        # 다운타임 수 분. 매일 백업(CronJob)도 이때 생긴다
 ./scale-out.sh dev                         # 이제 DB 복제까지 포함해 적용 (변경 없음이면 정상)
 ```
 
