@@ -24,7 +24,8 @@ patches:
         path: /spec/ports/0/nodePort
         value: 5002
   # 워커 노드에 나눠 띄운다 (base/api.yaml 의 topologySpreadConstraints).
-  # DB 연결: Pod 마다 최대 15개(app/core/db.py) → 4개면 60개. PostgreSQL 기본 max_connections 100 안쪽.
+  # DB 연결: Pod 마다 최대 15개(app/core/db.py) → API 4개 60 + click-writer 2개 30 = 90.
+  # DB 복제(snip-pg)의 max_connections 200 안쪽 (base/db.yaml).
   - target: {kind: Deployment, name: snip-api}
     patch: |-
       - op: replace
