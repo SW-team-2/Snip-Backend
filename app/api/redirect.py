@@ -46,21 +46,21 @@ _PAGE_TEMPLATE = """<!doctype html>
 """
 
 
-def _page(status_code: int, title: str, message: str) -> HTMLResponse:
+def page(status_code: int, title: str, message: str) -> HTMLResponse:
     html = _PAGE_TEMPLATE.format(title=escape(title), message=escape(message))
     return HTMLResponse(html, status_code=status_code, headers=_NO_STORE)
 
 
 def _not_found() -> HTMLResponse:
-    return _page(404, "존재하지 않는 링크입니다", "주소가 올바른지 다시 확인해 주세요.")
+    return page(404, "존재하지 않는 링크입니다", "주소가 올바른지 다시 확인해 주세요.")
 
 
 def _expired() -> HTMLResponse:
-    return _page(410, "만료된 링크입니다", "이 링크는 사용 기간이 지나 더 이상 열 수 없습니다.")
+    return page(410, "만료된 링크입니다", "이 링크는 사용 기간이 지나 더 이상 열 수 없습니다.")
 
 
 def _deleted() -> HTMLResponse:
-    return _page(410, "삭제된 링크입니다", "만든 사람이 이 링크를 삭제해 더 이상 열 수 없습니다.")
+    return page(410, "삭제된 링크입니다", "만든 사람이 이 링크를 삭제해 더 이상 열 수 없습니다.")
 
 
 @router.api_route(
@@ -72,6 +72,7 @@ def _deleted() -> HTMLResponse:
     responses={
         404: {"description": "존재하지 않는 코드 → 안내 페이지 (HTML)"},
         410: {"description": "만료되었거나 삭제된 링크 → 안내 페이지 (HTML)"},
+        429: {"description": "요청 제한 초과 → 안내 페이지 (HTML), Retry-After 헤더"},
     },
 )
 def redirect(

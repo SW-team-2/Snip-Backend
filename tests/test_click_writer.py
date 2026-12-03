@@ -74,6 +74,16 @@ def test_queued_clicks_are_saved_in_one_batch_and_removed(redis, writer, db_sess
     assert redis.xpending(STREAM, GROUP)["pending"] == 0
 
 
+def test_in_app_name_survives_the_queue(redis, writer, db_session, url):
+    # 유입 앱(referrer_app, #65)도 큐를 거쳐 그대로 저장된다
+    ClickQueue(redis).enqueue(row(url.id, referrer=None, referrer_app="KakaoTalk"))
+
+    writer.step()
+
+    (saved,) = clicks(db_session)
+    assert saved.referrer_app == "KakaoTalk"
+
+
 def test_redelivered_event_is_not_saved_twice(redis, session_factory, db_session, url):
     ensure_group(redis)
     ClickQueue(redis).enqueue(row(url.id))

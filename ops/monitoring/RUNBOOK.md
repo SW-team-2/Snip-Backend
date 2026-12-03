@@ -219,4 +219,5 @@ kubectl -n $NS delete pod pg-restore
 ```
 
 - alembic 리비전이 백업 이후에 올라갔다면, API 가 켜질 때 initContainer(migrate)가 다시 올린다.
-- 백업 Job 실패는 경보가 없다 (Job 지표를 모으는 kube-state-metrics 가 없음). 주 1회 위 "확인"으로 본다.
+- 백업 실패는 아직 경보가 없다. 주 1회 위 "확인"으로 본다. kube-state-metrics(`ops/k8s/kube-state-metrics/`)를 Prometheus 가 수집하게 되면
+  `time() - kube_cronjob_status_last_successful_time{namespace="snip-prod", cronjob="snip-pg-backup"} > 26 * 3600` 으로 경보를 만들 수 있다.

@@ -1,7 +1,7 @@
 """add clicks.event_id for write-behind deduplication
 
 Revision ID: 7b1e4c2a9f10
-Revises: 3d954ef3e0ca
+Revises: 60060beaa7b7
 Create Date: 2026-11-30 12:00:00
 
 클릭 Write-behind(Redis Stream → click-writer)는 최소 1회 전달이다. 저장 뒤 ACK 전에 죽으면
@@ -17,7 +17,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "7b1e4c2a9f10"
-down_revision: str | Sequence[str] | None = "3d954ef3e0ca"
+down_revision: str | Sequence[str] | None = "60060beaa7b7"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -1,0 +1,61 @@
+# 장애 실험 환경의 DB: 단일 PostgreSQL (StatefulSet snip-db).
+# base 는 DB 복제(CloudNativePG, base/db.yaml)로 바뀌었지만, 실험 스크립트(c1 · c2 · c4)가 snip-db-0 Pod 와
+# PVC data-snip-db-0 을 직접 다루므로 실험 환경은 예전 단일 DB 를 그대로 쓴다.
+# Service db 는 kustomization.yaml 의 패치로 이 StatefulSet 을 가리킨다.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: snip-db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-db
+    spec:
+      terminationGracePeriodSeconds: 60   # 정상 종료(체크포인트) 시간 확보
+      containers:
+        - name: snip-db                   # Loki/MCP 가 쓰는 container 라벨과 맞춘다
+          image: postgres:16
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_USER}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_PASSWORD}}
+            - name: POSTGRES_DB
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_DB}}
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 1Gi}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 5Gi

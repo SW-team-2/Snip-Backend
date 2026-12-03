@@ -41,6 +41,7 @@ def decode(raw: str | bytes, event_id: str) -> dict:
         "url_id": int(data["url_id"]),
         "clicked_at": datetime.fromisoformat(data["clicked_at"]),
         "referrer": data.get("referrer"),
+        "referrer_app": data.get("referrer_app"),
         "device": data.get("device"),
         "browser": data.get("browser"),
         "visitor_hash": data.get("visitor_hash"),

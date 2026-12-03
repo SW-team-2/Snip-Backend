@@ -13,3 +13,23 @@ testpaths = ["tests"]
 # 테스트는 컨테이너(/app)에서 돌고 SonarQube 분석은 Jenkins 작업 폴더에서 돌기 때문에,
 # 절대경로로 기록되면 SonarQube 가 파일을 찾지 못해 커버리지가 0% 로 나온다.
 relative_files = true
+
+[tool.mutmut]
+# mutation test (#88). Windows 미지원 → WSL · Docker 에서 실행 (README 참고).
+source_paths = ["app/"]
+only_mutate = [
+    "app/services/links.py",
+    "app/services/clicks.py",
+    "app/services/analytics.py",
+    "app/services/users.py",
+    "app/services/summary.py",
+    "app/schemas/link.py",
+    "app/schemas/analytics.py",
+    "app/schemas/user.py",
+]
+# openapi 계약 테스트·퍼징이 docs/api/openapi.yaml 을 읽는다
+also_copy = ["docs/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+# 스펙 퍼징(test_api_fuzz) 은 제외: 매개변수 id 에 공백·{} 가 있어 mutmut 이 개별 실행을 못 하고,
+# 변이 검출보다 스펙 계약 검사가 목적이다.
+pytest_add_cli_args = ["--ignore=tests/test_api_fuzz.py"]

@@ -23,6 +23,7 @@ snip-api ──(host :5001)───▶ snip-prometheus ──▶ snip-alertmana
 ```
 
 - 팀 서버는 다른 팀 컨테이너가 함께 도는 **공용 서버**다. 수집 대상은 이름으로 `snip-api`, `snip-db` 만 허용한다 (`alloy/config.alloy`, `prometheus/prometheus.yml`).
+- 장애 실험 환경(namespace `snip-chaos`)의 API 는 job `snip-chaos-api`(호스트 `:5005`, 라벨 `namespace="snip-chaos"`)로 따로 수집한다. 기존 운영 규칙(`job="snip-api"`)에는 섞이지 않는다. 실험용 규칙은 `namespace` 라벨이 경보에 남게 쓴다 (`sum by (namespace)` 등). ops-agent 는 `namespace` 가 `snip-prod` 가 아닌 경보에 **롤백 버튼을 붙이지 않는다** (라벨이 없으면 운영으로 본다).
 - prod 가 쿠버네티스(snip-prod)로 옮겨간 뒤에는 ops-mcp·ops-runner 가 k8s API 를 쓴다. 방화벽·권한·전환 스위치는 [ops/k8s/ops-access/README.md](../k8s/ops-access/README.md).
 - 데이터소스와 대시보드는 **파일이 원본**이다 (`grafana/provisioning`, `grafana/dashboards`). UI 에서 고친 대시보드는 JSON 으로 내보내 커밋한다.
 

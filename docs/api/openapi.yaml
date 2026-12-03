@@ -53,17 +53,37 @@ info:
     삭제된 링크는 목록·분석 API 에서 404(존재하지 않는 링크와 동일)로 취급하고,
     단축 주소(`GET /{code}`)로 접속하면 **410** 안내 페이지를 보여 준다. 삭제된 코드는 재발급하지 않는다.
 
+    ## 요청 제한
+
+    단축 코드 무작위 대입과 요청 폭주를 막는다. 클라이언트 IP 별로 센다.
+    서버 설정 `RATE_LIMIT_ENABLED` 로 켜며 **기본은 꺼져 있다** (프록시 뒤에서 방문자 IP 를
+    구분할 수 있는 환경에서만 켠다). 값은 서버 설정으로 바꿀 수 있고 아래는 기본값이다.
+
+    - `GET /{code}`: IP 당 초당 10건 (순간 20건까지)
+    - `/api/*`: IP 당 초당 20건 (순간 40건까지)
+    - `GET /{code}` 가 1분 안에 404 를 20번 받은 IP 는 10분 동안 `GET /{code}` 가 막힌다
+    - 제외: `GET /healthz`, `GET /metrics`
+
+    초과하면 429 와 `Retry-After`(초) 헤더를 준다. `/{code}` 는 HTML 안내 페이지,
+    `/api/*` 는 공통 에러 형식(`RATE_LIMITED`)이다.
+
     ## 변경 이력
 
-    - 미출시 — AI 요약 `POST /api/links/{linkId}/summary` 추가 (최근 7일 집계를 Claude 에 보내 마케팅 요약 생성, 30분 캐시)
-    - 미출시 — 분석 응답에 `devices` · `browsers`(최근 7일 비율, 상위 5개 + Others) 추가
+    - 0.4.5 — IP 별 요청 제한 추가 (#75). 초과 시 429 · `Retry-After`, `/api/*` 는 `RATE_LIMITED`.
+      서버 설정 `RATE_LIMIT_ENABLED` 로 켜며 기본은 꺼져 있다
+    - 0.4.4 — 새 사용자 `id` 를 순번 대신 무작위 정수(100000000 ~ 2147483647)로 발급 (#73).
+      `X-User-Id` 에 이웃 번호를 넣어 남의 링크를 조회 · 삭제하던 문제를 막는다. 기존 사용자 id 는 그대로
+    - 0.4.3 — AI 요약 `POST /api/links/{linkId}/summary` 추가 (최근 7일 집계를 Claude 에 보내 마케팅 요약 생성, 30분 캐시),
+      분석 응답에 `devices` · `browsers`(최근 7일 비율, 상위 5개 + Others) 추가,
+      유입 경로: 앱 안 브라우저(카카오톡·인스타그램·페이스북·네이버·LINE)는 UA 로 앱을 판별해
+      Referer 가 없거나 Meta 도메인이면 앱 이름으로 집계
     - 0.4.2 — `customCode`·단축 코드 길이를 DB 기준 4~10자로 수정(기존 16자는 저장 시 500),
       증감률을 지난주 같은 기간 대비로 변경
     - 0.4.1 — 분석 유입 경로: categories 에 Others 포함(합계 100), 호스트를 서비스 이름으로 통합,
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.2
+  version: 0.4.5
 
 servers:
   - url: http://localhost:8000
@@ -106,6 +126,12 @@ paths:
               properties:
                 name:
                   type: string
+                  description: |
+                    앞뒤 공백을 지운 뒤 2~30자. 저장 · 응답 값도 공백을 지운 값이다.
+                    길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 30자를 넘어도 받는다
+                    (예: `" 홍길동 "` → `"홍길동"`, `" "` + 30자 → 30자로 저장).
+                    제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
+                  pattern: '^[^\u0000-\u001F\u007F-\u009F]*$'
                   minLength: 2
                   maxLength: 30
                   example: "배한솔"
@@ -124,6 +150,8 @@ paths:
                 $ref: '#/components/schemas/UserResponse'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/links:
     post:
@@ -161,6 +189,8 @@ paths:
                   message: "이미 사용 중인 코드입니다."
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
     get:
       tags: [links]
@@ -186,6 +216,10 @@ paths:
                 $ref: '#/components/schemas/LinkListResponse'
         '401':
           $ref: '#/components/responses/UserRequired'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/links/{linkId}:
     delete:
@@ -211,6 +245,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/links/{linkId}/analytics:
     parameters:
@@ -237,6 +273,9 @@ paths:
         - `referrers` / `visitTimes` — 최근 7일 고정 (6일 전 00:00 ~ 지금, `trend` 와 같은 7일)
         - 유입 경로 이름은 서비스 이름으로 묶는다 (`instagram.com`, `l.instagram.com` -> `Instagram`).
           목록에 없는 사이트는 `www.` 만 뗀 호스트, Referer 가 없으면 `Direct`
+        - 앱 안 브라우저에서 열린 클릭은 Referer 가 없거나 Meta 도메인(facebook.com, instagram.com)이면
+          UA 로 판별한 앱 이름을 쓴다 (`KakaoTalk`, `Instagram`, `Facebook`, `Naver`, `LINE`).
+          다른 사이트 Referer 가 있으면 그 사이트를 쓴다
         - `devices` / `browsers` — `referrers` 와 같은 최근 7일. 상위 5개 + `Others` 비율(합계 100.0).
           디바이스는 `Mobile`·`Desktop`·`Tablet`·`Bot`, 알 수 없는 값은 `Others`. 클릭이 없으면 빈 배열
       operationId: getLinkAnalytics
@@ -253,6 +292,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 
   /api/links/{linkId}/summary:
     parameters:
@@ -281,6 +322,8 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/RateLimited'
         '503':
           description: |
             요약을 만들 수 없음.
@@ -303,7 +346,8 @@ paths:
       description: |
         원본 URL 로 302 리다이렉트하며, 클릭 이벤트를 비동기로 적재한다.
 
-        수집 항목: 접속 시각(UTC), referrer(호스트만), device, browser, countryCode(추후), visitorHash.
+        수집 항목: 접속 시각(UTC), referrer(호스트만), 앱 안 브라우저의 앱 이름(UA 로 판별, UA 원문은 저장 안 함),
+        device, browser, countryCode(추후), visitorHash.
         **원본 IP 는 저장하지 않는다.** 클릭 적재 실패가 리다이렉트를 막아서는 안 된다.
       operationId: redirect
       responses:
@@ -331,6 +375,17 @@ paths:
             text/html:
               schema:
                 type: string
+        '429':
+          description: |
+            요청 제한 초과 → 안내 페이지 (HTML). 같은 IP 의 초당 요청이 많거나,
+            없는 코드(404)를 짧은 시간에 여러 번 요청해 차단된 경우. 아래 "요청 제한" 참고.
+          headers:
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            text/html:
+              schema:
+                type: string
 
   /healthz:
     get:
@@ -352,7 +407,7 @@ paths:
                     enum: [ok]
                   version:
                     type: string
-                    example: "0.4.2"
+                    example: "0.4.5"
                   db:
                     type: string
                     enum: [ok, degraded]
@@ -382,10 +437,10 @@ components:
       name: X-User-Id
       in: header
       required: true
-      description: '`POST /api/users` 응답의 `id`. 식별용이며 인증이 아니다.'
+      description: '`POST /api/users` 응답의 `id`. 식별용이며 인증이 아니다. 새 사용자 id 는 순번이 아닌 무작위 정수다(0.4.4).'
       schema:
         type: integer
-        example: 7
+        example: 1546323825
     LinkId:
       name: linkId
       in: path
@@ -420,7 +475,28 @@ components:
         maximum: 100
         default: 20
 
+  headers:
+    RetryAfter:
+      description: 다시 요청해도 되는 시점까지 남은 초
+      schema:
+        type: integer
+        example: 1
+
   responses:
+    RateLimited:
+      description: 요청 제한 초과 (같은 IP 의 초당 요청이 많음). 아래 "요청 제한" 참고
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: RATE_LIMITED
+              message: "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."
+              field: null
     BadRequest:
       description: 잘못된 요청
       content:
@@ -480,7 +556,8 @@ components:
                 USER_REQUIRED / VALIDATION_ERROR / RATE_LIMITED / INTERNAL_ERROR /
                 SUMMARY_UNAVAILABLE / SUMMARY_NOT_CONFIGURED
 
-                `LINK_EXPIRED` · `LINK_DELETED` · `RATE_LIMITED` 는 자리만 잡아 둔 코드로 현재 응답하지 않는다.
+                `LINK_EXPIRED` · `LINK_DELETED` 는 자리만 잡아 둔 코드로 현재 응답하지 않는다.
+                `RATE_LIMITED` 는 요청 제한을 켠 환경에서만 `/api/*` 가 429 로 응답한다.
                 만료·삭제된 링크는 `GET /{code}` 가 410 HTML 로 응답하고, 관리 API 에서는 `LINK_NOT_FOUND` 로 처리한다.
               example: LINK_NOT_FOUND
             message:
@@ -504,7 +581,8 @@ components:
       properties:
         id:
           type: integer
-          example: 7
+          description: 사용자 id. 새 사용자는 100000000 ~ 2147483647 사이 무작위 정수(순번 아님, 0.4.4)
+          example: 1546323825
         name:
           type: string
           example: "배한솔"
@@ -520,7 +598,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description: http/https 스킴만 허용
+          description: http/https 스킴만 허용. 공백 · 제어 문자(NUL 등)가 있으면 400 INVALID_URL
           example: "https://www.sogang.ac.kr/very/long/path?utm_source=instagram"
         customCode:
           type: string
@@ -705,7 +783,7 @@ components:
           type: array
           description: |
             기간 전체 유입 경로 비율 (소수 첫째 자리, 합계 100.0).
-            상위 5개 뒤에 나머지를 합친 `Others` 가 붙는다 (나머지가 있을 때만). Referer 가 없으면 `Direct`.
+            상위 5개 뒤에 나머지를 합친 `Others` 가 붙는다 (나머지가 있을 때만). Referer 가 없으면 `Direct` (앱 안 브라우저는 앱 이름).
           items:
             type: object
             required: [name, percentage]

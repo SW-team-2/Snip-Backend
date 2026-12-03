@@ -83,6 +83,15 @@ CLICK_QUEUE = Counter(
 )
 
 
+# 요청 제한(#75)으로 429 를 준 요청. rate: 초당 한도 초과 / scan_block: 404 연속으로 차단된 IP
+RATE_LIMITED = Counter(
+    "snip_rate_limited_total",
+    "요청 제한으로 거절한 요청 수",
+    ["reason"],
+    registry=REGISTRY,
+)
+
+
 def image_tag_of(image: str) -> str:
     """'hjkim18/snip-backend:prod-31' → 'prod-31'. 태그가 없으면 'unknown'.
 

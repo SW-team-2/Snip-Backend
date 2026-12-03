@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     # click-writer 가 묶어서 저장 (Write-behind, app/services/click_queue.py).
     # stream 은 Redis 가 필요하다.
     click_write_mode: Literal["direct", "stream"] = "direct"
+    # IP 별 요청 제한(#75). IP 는 request.client.host 이고, 프록시 뒤에서는 uvicorn 의
+    # FORWARDED_ALLOW_IPS 가 맞게 설정돼 있어야 방문자마다 다른 IP 로 보인다.
+    # 그 전에 켜면 모든 방문자가 프록시 IP 하나로 묶여 함께 막히므로 기본은 끈다.
+    rate_limit_enabled: bool = False
+    rate_limit_redirect_rps: float = 10  # GET /{code}: IP 당 초당 요청 수
+    rate_limit_redirect_burst: int = 20
+    rate_limit_api_rps: float = 20  # /api/*: IP 당 초당 요청 수
+    rate_limit_api_burst: int = 40
+    # /{code} 404 가 SCAN_WINDOW 초 안에 SCAN_404_LIMIT 번 → 그 IP 의 /{code} 를 SCAN_BLOCK 초 차단
+    rate_limit_scan_404_limit: int = 20
+    rate_limit_scan_window_seconds: int = 60
+    rate_limit_scan_block_seconds: int = 600
 
     @property
     def cors_origin_list(self) -> list[str]:

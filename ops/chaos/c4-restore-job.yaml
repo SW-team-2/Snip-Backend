@@ -1,0 +1,50 @@
+# 실험 c4 복구: 가장 최근 백업으로 snip-chaos DB 를 되살린다 (#74). c4-db-restore.sh 가 MODE=after 에서 쓴다.
+#   kubectl -n snip-chaos delete job snip-db-restore --ignore-not-found
+#   kubectl apply -f ops/chaos/c4-restore-job.yaml
+#   kubectl -n snip-chaos wait --for=condition=complete job/snip-db-restore --timeout=300s
+#   kubectl -n snip-chaos logs job/snip-db-restore        # RESTORE_FROM <파일> · RESTORED
+# --clean --if-exists: 남아 있는 테이블은 지우고 다시 만든다 (테이블이 없어도 오류 없음). alembic_version 도 함께 되살아난다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: snip-db-restore
+  namespace: snip-chaos
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-db-restore
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: restore
+          image: postgres:16
+          env:
+            - name: POSTGRES_USER
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_USER}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_PASSWORD}}
+            - name: POSTGRES_DB
+              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_DB}}
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              f=$(ls -1t /backup/*.dump 2>/dev/null | head -1)
+              [ -n "$f" ] || { echo "NO_BACKUP"; exit 1; }
+              echo "RESTORE_FROM $f"
+              until pg_isready -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 2; done
+              PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists --no-owner \
+                -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$f"
+              echo "RESTORED"
+          volumeMounts:
+            - name: backup
+              mountPath: /backup
+              readOnly: true
+      volumes:
+        - name: backup
+          persistentVolumeClaim:
+            claimName: snip-db-backup

@@ -1,0 +1,104 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# 장애 실험 환경 (#70, #81). dev·prod 와 DB·Secret 이 따로라 지우거나 망가뜨려도 된다.
+# 실험이 끝나면 kubectl delete ns snip-chaos 로 통째로 지운다 (PVC 삭제 정책이 Delete 라 데이터도 지워진다).
+namespace: snip-chaos
+resources:
+  - namespace.yaml
+  - ../../base
+  - db-single.yaml   # 실험 스크립트가 다루는 단일 DB (base 의 DB 복제 대신)
+# 실험할 이미지는 kubectl -n snip-chaos set image 로 바꾼다. 여기 값은 처음 적용할 때의 기준 태그로,
+# 운영 k8s 전환 때 이미지(snip-backend 9번, snip-frontend 4번 빌드)와 맞춘다.
+images:
+  - name: hjkim18/snip-backend
+    newTag: prod-9
+  - name: hjkim18/snip-frontend
+    newTag: prod-4
+# 호스트 포트: Prometheus 수집 대상(snip-chaos-api, #76)이 host:5005 를 본다 (Gateway nginx 가 받는다).
+# 웹은 실험에 쓰지 않으므로 호스트 포트를 열지 않는다 (ClusterIP). 5006 은 다른 팀 컨테이너가 쓰고 있다.
+# Funnel 로 공개하지 않는다 (dev 는 5003/5004, prod 는 5001/5002).
+patches:
+  # API 는 Gateway(nginx)가 받는다 (base/gateway.yaml). 호스트 포트는 nginx 의 NodePort 로 연다.
+  - target: {kind: NginxProxy, name: snip-gateway}
+    patch: |-
+      - op: replace
+        path: /spec/kubernetes/service/nodePorts/0/port
+        value: 5005
+  # DB: 복제(CloudNativePG)와 그 백업을 빼고 단일 DB(db-single.yaml)를 쓴다.
+  - target: {kind: Service, name: db}
+    patch: |-
+      - op: replace
+        path: /spec/selector
+        value: {app.kubernetes.io/name: snip-db}
+  - target: {kind: Cluster, name: snip-pg}
+    patch: |-
+      $patch: delete
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata: {name: snip-pg}
+  - target: {kind: CronJob, name: snip-pg-backup}
+    patch: |-
+      $patch: delete
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: {name: snip-pg-backup}
+  - target: {kind: PersistentVolumeClaim, name: snip-pg-backup}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: snip-pg-backup}
+  # 캐시 · 클릭 큐(Redis, click-writer)는 빼고 클릭을 DB 에 바로 저장한다. 실험(c1~c5)을 설계한 조건 그대로 두기 위해서다.
+  # (기준 이미지 prod-9 에는 click-writer 코드가 없어 띄우면 계속 재시작하고 SnipChaosPodRestarting 이 울린다)
+  - target: {kind: Deployment, name: snip-click-writer}
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: snip-click-writer}
+  - target: {kind: StatefulSet, name: snip-redis}
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: {name: snip-redis}
+  - target: {kind: Service, name: snip-redis-headless}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: snip-redis-headless}
+  - target: {kind: Service, name: snip-redis-sentinel}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: {name: snip-redis-sentinel}
+  - target: {kind: ConfigMap, name: snip-redis-scripts}
+    patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: snip-redis-scripts}
+  # API: Redis 를 쓰지 않고, 통계도 단일 DB 에서 읽는다 (replica 가 없다).
+  - target: {kind: Deployment, name: snip-api}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: snip-api}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: snip-api
+                env:
+                  - {name: REDIS_SENTINELS, $patch: delete}
+                  - {name: CLICK_WRITE_MODE, value: direct}
+                  - {name: DATABASE_READ_HOST, value: ""}
+  - target: {kind: Service, name: snip-web}
+    patch: |-
+      - op: replace
+        path: /spec/type
+        value: ClusterIP
+      - op: remove
+        path: /spec/ports/0/nodePort
