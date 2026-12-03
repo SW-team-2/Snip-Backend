@@ -72,7 +72,7 @@ main() {
   trap 'exit 130' INT TERM
 
   link_create
-  # 호스트 네트워크로 API_URL(localhost:5001)에 그대로 요청한다. 결과 요약은 k6 컨테이너 로그에 남는다.
+  # 호스트 네트워크로 API_URL(localhost:8000)에 그대로 요청한다. 결과 요약은 k6 컨테이너 로그에 남는다.
   # (-d 로 띄우면 표준 입력이 전달되지 않으므로 스크립트는 파일로 마운트한다)
   local script="${EVENTS%.events.tsv}.k6.js"
   k6_script >"$script"

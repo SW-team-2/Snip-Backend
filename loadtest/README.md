@@ -54,7 +54,7 @@
 
 ## 2. 실행 절차
 
-**대상은 개발 환경(5003)입니다.** 운영(5001)에서 돌리면 테스트 데이터가 운영 DB 에 쌓입니다.
+**대상은 개발 환경(8888)입니다.** 운영(8000)에서 돌리면 테스트 데이터가 운영 DB 에 쌓입니다.
 
 ### 데이터 준비 (측정할 때마다 매번)
 
@@ -73,7 +73,7 @@ ssh <계정>@<팀서버IP> \
 ### 부하테스트
 
 ```bash
-export BASE_URL=http://<팀서버IP>:5003
+export BASE_URL=http://<팀서버IP>:8888
 
 ./loadtest/run.sh smoke baseline                 # 먼저 정상 동작 확인
 ./loadtest/run.sh load baseline                  # 평소 트래픽 (mixed)

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # docker compose → 쿠버네티스 전환 (환경 하나씩). 다운타임은 DB 복사 시간만큼(1~2분)이다.
-#   ./cutover.sh dev     # snip-dev: Docker dev 를 멈추고 k8s 가 5003/5004 를 받는다
-#   ./cutover.sh prod    # snip-prod: 5001/5002 (+ ~/snip-monitoring 의 Alloy·ops-mcp 를 k8s 로 전환)
+#   ./cutover.sh dev     # snip-dev: Docker dev 를 멈추고 k8s 가 8888/8081 을 받는다
+#   ./cutover.sh prod    # snip-prod: 8000/8080 (+ ~/snip-monitoring 의 Alloy·ops-mcp 를 k8s 로 전환)
 #   IMAGE=... WEB_IMAGE=... ./cutover.sh prod   # 이미지를 직접 지정 (자동 선택이 틀렸을 때)
 #
 # 전제: 해당 namespace 에 Secret(snip-env, dockerhub)과 매니페스트가 이미 적용되어 Pod 가 Ready 이고
@@ -11,8 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 case ${1:-} in
-  dev)  PROJECT=snip-dev; WEB=snip-dev-web; DBC=snip-dev-db; API_PORT=5003; WEB_PORT=5004; DEPLOY_DIR=$HOME/snip-backend-dev ;;
-  prod) PROJECT=snip;     WEB=snip-web;     DBC=snip-db;     API_PORT=5001; WEB_PORT=5002; DEPLOY_DIR=$HOME/snip-backend ;;
+  dev)  PROJECT=snip-dev; WEB=snip-dev-web; DBC=snip-dev-db; API_PORT=8888; WEB_PORT=8081; DEPLOY_DIR=$HOME/snip-backend-dev ;;
+  prod) PROJECT=snip;     WEB=snip-web;     DBC=snip-db;     API_PORT=8000; WEB_PORT=8080; DEPLOY_DIR=$HOME/snip-backend ;;
   *) echo "사용법: $0 dev|prod" >&2; exit 2 ;;
 esac
 NS=snip-$1

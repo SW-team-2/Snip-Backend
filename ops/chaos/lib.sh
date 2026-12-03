@@ -43,7 +43,7 @@ guard_target() {
   [ "$(kubectl get ns "$NAMESPACE" -o jsonpath='{.metadata.labels.snip\.ops/purpose}' 2>/dev/null)" = "${CHAOS_LABEL#*=}" ] ||
     die "namespace $NAMESPACE 가 없거나 라벨 $CHAOS_LABEL 이 없습니다 (kubectl apply -k ops/k8s/app/overlays/chaos)"
   case "$API_URL" in
-    *:5001* | *:5002* | *:5003* | *:5004*) die "API_URL 이 운영 · 개발 포트입니다: $API_URL" ;;
+    *:8000* | *:8080* | *:8081* | *:8888*) die "API_URL 이 운영 · 개발 포트입니다: $API_URL" ;;
   esac
 }
 

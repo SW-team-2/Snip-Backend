@@ -10,15 +10,16 @@ images:
     newTag: dev-43
   - name: hjkim18/snip-frontend
     newTag: dev-21
-# 개발 호스트 포트 (Tailscale Funnel :8443 → 127.0.0.1:5003). cutover.sh dev 로 처음 적용한다.
+# 개발 호스트 포트. 학교망은 5001~5004 를 막고 8000 · 8080 · 8081 · 8888 은 통과시킨다 (2026-12-03 확인).
+# cutover.sh dev 로 처음 적용한다.
 patches:
   - target: {kind: Service, name: snip-api}
     patch: |-
       - op: replace
         path: /spec/ports/0/nodePort
-        value: 5003
+        value: 8888
   - target: {kind: Service, name: snip-web}
     patch: |-
       - op: replace
         path: /spec/ports/0/nodePort
-        value: 5004
+        value: 8081

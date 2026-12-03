@@ -21,7 +21,7 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
-    # 운영 API 를 호스트 포트(5001)로 수집한다. docker compose 든 쿠버네티스 NodePort 든 같은 주소다.
+    # 운영 API 를 호스트 포트(8000)로 수집한다. docker compose 든 쿠버네티스 NodePort 든 같은 주소다.
     extra_hosts:
       - host.docker.internal:host-gateway
     networks:

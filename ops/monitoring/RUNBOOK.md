@@ -37,7 +37,7 @@ cd ~/snip-backend
 **확인**
 1. `docker ps -a --filter name='^snip-api$'` — 컨테이너가 꺼졌거나 재시작을 반복하는지
 2. `docker logs --tail 100 snip-api` — 시작 실패(설정·환경변수 누락, 마이그레이션 오류) 여부
-3. 서버에서 `curl -s localhost:5001/healthz` — API 자체는 살아 있는데 수집만 실패하는지
+3. 서버에서 `curl -s localhost:8000/healthz` — API 자체는 살아 있는데 수집만 실패하는지
 4. `docker network inspect snip_default --format '{{range .Containers}}{{.Name}} {{end}}'` — `snip-prometheus` 가 붙어 있는지
 
 **조치**
@@ -53,7 +53,7 @@ cd ~/snip-backend
 
 **확인**
 1. 대시보드 "상태 코드별 요청 수", "경로별 요청 수" — 특정 경로만인지 전체인지
-2. `curl -s localhost:5001/healthz` — `"db": "degraded"` 면 DB 문제
+2. `curl -s localhost:8000/healthz` — `"db": "degraded"` 면 DB 문제
 3. 에러 로그의 `exc_type` 분포: `{container="snip-api", level="error"} | json` → `exc_type` 로 묶어 보기
    - `OperationalError` → DB 연결 문제 (아래 DB 항목)
    - 그 밖의 예외가 배포 직후부터 → 코드 문제
@@ -75,7 +75,7 @@ cd ~/snip-backend
 4. 서버 자원: `docker stats --no-stream snip-api snip-db`
 
 **조치**
-- 트래픽 급증이 원인이고 에러가 없으면 지켜본다. 부하테스트(`loadtest/`)를 운영에 돌리고 있지 않은지 확인한다 (부하테스트 대상은 개발 5003)
+- 트래픽 급증이 원인이고 에러가 없으면 지켜본다. 부하테스트(`loadtest/`)를 운영에 돌리고 있지 않은지 확인한다 (부하테스트 대상은 개발 8888)
 - 배포 직후부터라면 직전 태그로 롤백한다 ("공통 → 롤백")
 
 ## SnipAnalyticsLatencyHigh

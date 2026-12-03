@@ -17,7 +17,7 @@
 
 ## 안전장치
 
-- **대상 확인**: `lib.sh` 의 `guard_target` 이 namespace 이름(`snip-chaos`)과 라벨(`snip.ops/purpose=chaos`)을 둘 다 확인하고, `API_URL` 이 운영 · 개발 포트(5001~5004)이면 시작하지 않는다.
+- **대상 확인**: `lib.sh` 의 `guard_target` 이 namespace 이름(`snip-chaos`)과 라벨(`snip.ops/purpose=chaos`)을 둘 다 확인하고, `API_URL` 이 운영 · 개발 포트(8000 · 8080 · 8081 · 8888)이면 시작하지 않는다.
 - **운영 롤백 차단**: 실험 알림은 `namespace: snip-chaos` 라벨을 달고 나간다. ops-agent 는 이 라벨이 있는 알림에 롤백 버튼을 붙이지 않는다(#76). 규칙을 추가할 때는 집계식에 namespace 를 남기고(`sum by (namespace)`, 히스토그램은 `sum by (le, namespace)`, 비율은 `/ on(namespace)`), 규칙 `labels.namespace` 도 함께 적는다.
 - **알림 분리**: 실험 알림 이름은 `SnipChaos*` 로 시작하고 `job="snip-chaos-api"` 만 본다. 운영 규칙(`job="snip-api"`)과 섞이지 않는다.
 - **공용 서버**: 메모리는 컨테이너 상한(`limits.memory`)으로만 줄인다. 서버에 스왑이 없어 서버 전체 메모리를 고갈시키면 다른 팀 프로세스가 종료될 수 있다.
@@ -179,7 +179,7 @@ kubectl -n snip-chaos scale deploy/snip-api --replicas=1
 
 - 이미 켜져 있는 것: DB 연결 재확인(`pool_pre_ping=True`, `app/core/db.py`), readiness(`/healthz`) · liveness(포트) probe. b 의 결과가 좋다면 이 설정 덕분이다.
 - 메모리 상한은 c 의 "평소 · 최대 메모리" 를 보고 정한다 (지금 512Mi).
-- **운영(base)에 replicas 2 를 넣기 전에 확인할 것**: Prometheus 가 NodePort(5001) 하나로 수집해서 Pod 가 둘이면 요청마다 다른 Pod 의 카운터를 읽는다. rate 계산(오류율 · 지연 경보)이 흔들릴 수 있으므로 Pod 별 수집 방법을 먼저 정한다.
+- **운영(base)에 replicas 2 를 넣기 전에 확인할 것**: Prometheus 가 NodePort(8000) 하나로 수집해서 Pod 가 둘이면 요청마다 다른 Pod 의 카운터를 읽는다. rate 계산(오류율 · 지연 경보)이 흔들릴 수 있으므로 Pod 별 수집 방법을 먼저 정한다.
 
 ## c3 권한 우회 (#73)
 
@@ -290,7 +290,7 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 | --- | --- | --- |
 | `MODE` | `before` | `before`(해결 전) / `after`(해결 후). 결과 파일 이름에 들어간다 |
 | `NAMESPACE` | `snip-chaos` | 다른 값이면 시작하지 않는다 |
-| `API_URL` | `http://localhost:5005` | 실험 API. 5001~5004 면 시작하지 않는다 |
+| `API_URL` | `http://localhost:5005` | 실험 API. 운영 · 개발 포트(8000 · 8080 · 8081 · 8888)면 시작하지 않는다 |
 | `RESULTS_DIR` | `~/snip-chaos-results` | 결과 폴더 |
 | `CHAOS_USER` | `ops-chaos` | 실험 사용자 이름의 앞부분. 이 이름으로 시작하는 사용자 데이터를 끝에 지운다 |
 | `TRAFFIC_RPS` | `2` | 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |

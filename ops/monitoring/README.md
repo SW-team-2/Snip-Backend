@@ -4,7 +4,7 @@
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
-| `snip-prometheus` | 호스트 `:5001/metrics` 수집(15초, `instance` 라벨은 `snip-api:8000` 유지), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-prometheus` | 호스트 `:8000/metrics` 수집(15초, `instance` 라벨은 `snip-api:8000` 유지), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
 | `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
 | `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 전환 후 `/var/log/pods`) | 내부 `:12345` |
@@ -15,7 +15,7 @@
 | `snip-ops-runner` | 롤백 실행 서버 (#30). Discord 승인 후 에이전트가 직접 호출하는 `rollback_deployment` 하나만 제공. Claude 는 접근 불가. [mcp/README.md](mcp/README.md#롤백-실행-서버-snip-ops-runner-30) | 내부 전용 네트워크 `:8000` |
 
 ```
-snip-api ──(host :5001)───▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
+snip-api ──(host :8000)───▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
    │ 컨테이너 로그                    │                   │                │   └──▶ Discord 봇 (보고)
    └──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker/k8s
                                       └──▶ snip-grafana   └─(에이전트 전달 실패 시)─▶ Discord webhook
