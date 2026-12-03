@@ -85,7 +85,7 @@ Gateway 하나를 같이 쓰면 nginx 가 절반으로 줄지만, 개발 설정�
 | 분산 방식 | nginx 가 API Pod 엔드포인트로 직접 분산 (round robin) | kube-proxy(L4) 와 달리 요청 단위로 고르게 나뉘고, 응답 실패 Pod 를 빼고 보낸다 |
 | 입구 | Gateway Service 를 NodePort 5001/5003 으로 열고 `externalTrafficPolicy: Local` | 방문자 IP 를 유지해야 순 방문자 집계와 IP 별 요청 제한이 맞다. Local 이므로 nginx Pod 는 sogang004 에 둔다(`snip.io/ingress`) |
 | 방문자 IP 전달 | nginx 가 `X-Forwarded-For` 를 붙이고, API 는 `FORWARDED_ALLOW_IPS=10.244.0.0/16`(Pod 대역) | 이 값이 없으면 모든 방문자가 nginx IP 하나로 보인다 |
-| IP 별 요청 제한 | 앱에서 처리 (장애 실험의 RATE_LIMITED 항목) | 실험에서 적용 전후를 비교하기로 했으므로 Gateway 에 두지 않는다 |
+| IP 별 요청 제한 | 앱에서 처리 (#75, 기본 꺼짐) | 실험에서 적용 전후를 비교하기로 했으므로 Gateway 에 두지 않는다. **한계:** 상태를 Pod 메모리에 두므로 API 4개면 Pod 마다 따로 센다(한도가 사실상 최대 4배, 404 대입 탐지도 나뉨). 켜려면 상태를 Redis 로 옮기는 후속 작업이 필요하다 |
 
 - [x] NGINX Gateway Fabric 설치 스크립트, Gateway · HTTPRoute · NginxProxy 작성 (`ops/k8s/gateway/`, `base/gateway.yaml`)
 - [x] 기존 NodePort(5001/5003)를 Gateway 로 넘기기 (API Service 는 ClusterIP 로)
