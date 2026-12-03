@@ -7,6 +7,10 @@
   3. 커밋한 뒤에 XACK · XDEL. 커밋 전에 죽으면 이벤트가 pending 으로 남는다.
   4. CLAIM_IDLE_MS 넘게 pending 인 이벤트는 살아 있는 writer 가 가져가 다시 처리한다 (XAUTOCLAIM).
      → 최소 1회 저장. 중복은 event_id UNIQUE 가 막는다.
+  5. 없는 링크를 가리키는 클릭(외래키 오류)은 그것만 버리고 나머지를 저장한다.
+     앱은 링크를 지우지 않지만(삭제 표시만 함) 부하 테스트 seed.sql · 백업 복원은 링크 행을 지운다.
+     이때 캐시에 남은 옛 링크 id 로 들어온 클릭 하나가 묶음 전체를 계속 실패시켜
+     큐가 멈추지 않게 한다.
 
 Pod 여러 개가 같은 그룹으로 나눠 읽는다. 소비자 이름은 Pod 이름(HOSTNAME).
 지표는 METRICS_PORT 의 /metrics (Prometheus job snip-click-writer).
@@ -18,9 +22,12 @@ import signal
 import time
 
 from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, start_http_server
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.models import Url
 from app.services.click_queue import FIELD, GROUP, STREAM, decode
 from app.services.clicks import insert_clicks
 
@@ -38,7 +45,8 @@ REDIS_TIMEOUT_SECONDS = 5
 REGISTRY = CollectorRegistry()
 WRITTEN = Counter(
     "snip_click_writer_events_total",
-    "click-writer 가 처리한 이벤트 수 (saved: 저장, invalid: 형식 오류로 버림)",
+    "click-writer 가 처리한 이벤트 수 "
+    "(saved: 저장, invalid: 형식 오류로 버림, orphan: 없는 링크라 버림)",
     ["result"],
     registry=REGISTRY,
 )
@@ -96,9 +104,15 @@ def process(client, session_factory, entries) -> int:
 
     if rows:
         started = time.perf_counter()
-        with session_factory() as db:
-            insert_clicks(db, rows)
-            db.commit()
+        try:
+            _save(session_factory, rows)
+        except IntegrityError:
+            rows, orphans = _drop_orphans(session_factory, rows)
+            if not orphans:
+                raise  # 링크 문제가 아니다. pending 으로 남겨 다시 시도한다
+            log.warning("clicks for missing links dropped: count=%d", orphans)
+            WRITTEN.labels("orphan").inc(orphans)
+            _save(session_factory, rows)
         BATCH_SECONDS.observe(time.perf_counter() - started)
         WRITTEN.labels("saved").inc(len(rows))
     if invalid:
@@ -112,6 +126,22 @@ def process(client, session_factory, entries) -> int:
         pipe.xdel(STREAM, *done)
         pipe.execute()
     return len(rows)
+
+
+def _save(session_factory, rows) -> None:
+    if not rows:
+        return
+    with session_factory() as db:
+        insert_clicks(db, rows)
+        db.commit()
+
+
+def _drop_orphans(session_factory, rows) -> tuple[list[dict], int]:
+    """링크가 있는 행만 남긴다. (남은 행, 버린 수)"""
+    with session_factory() as db:
+        existing = set(db.scalars(select(Url.id).where(Url.id.in_({r["url_id"] for r in rows}))))
+    kept = [r for r in rows if r["url_id"] in existing]
+    return kept, len(rows) - len(kept)
 
 
 def update_stats(client) -> None:

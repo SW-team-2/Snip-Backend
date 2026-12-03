@@ -118,6 +118,38 @@ def test_invalid_event_is_dropped_without_blocking_others(redis, writer, db_sess
     assert redis.xlen(STREAM) == 0
 
 
+def test_click_for_missing_link_is_dropped_without_blocking_others(
+    redis, writer, session_factory, db_session, url
+):
+    # seed.sql · 백업 복원처럼 링크 행이 지워진 뒤, 캐시에 남은 옛 id 로 들어온 클릭
+    with session_factory() as db:
+        db.connection().exec_driver_sql("PRAGMA foreign_keys=ON")  # SQLite 는 기본으로 꺼져 있다
+    queue = ClickQueue(redis)
+    queue.enqueue(row(url.id + 999))
+    queue.enqueue(row(url.id))
+
+    writer.step()
+
+    saved = clicks(db_session)
+    assert [c.url_id for c in saved] == [url.id]
+    assert redis.xlen(STREAM) == 0  # 버린 이벤트도 지운다 → 큐가 멈추지 않는다
+    assert redis.xpending(STREAM, GROUP)["pending"] == 0
+
+
+def test_other_integrity_errors_keep_events_pending(redis, writer, db_session, url, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    ClickQueue(redis).enqueue(row(url.id))
+
+    def broken(db, rows):
+        raise IntegrityError("insert", {}, Exception("not null violation"))
+
+    monkeypatch.setattr(click_writer, "insert_clicks", broken)
+    with pytest.raises(IntegrityError):
+        writer.step()
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1  # 버리지 않고 다시 시도한다
+
+
 def test_enqueue_failure_falls_back_and_backs_off():
     class Down:
         calls = 0
