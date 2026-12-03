@@ -70,6 +70,7 @@ spec:
                   set -euo pipefail
                   name=/backup/snip-$(TZ=Asia/Seoul date +%Y%m%d-%H%M%S).dump
                   # 다 쓴 뒤에 이름을 붙인다: 중간에 실패해도 반쪽 파일이 백업처럼 보이지 않게
+                  trap 'rm -f "$name.part"' EXIT
                   pg_dump -Fc -f "$name.part"
                   pg_restore --list "$name.part" > /dev/null   # 읽을 수 있는 파일인지 확인
                   mv "$name.part" "$name"

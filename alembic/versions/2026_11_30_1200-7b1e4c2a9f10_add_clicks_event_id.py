@@ -8,17 +8,18 @@ Create Date: 2026-11-30 12:00:00
 같은 이벤트를 다시 처리하므로, Stream ID 를 UNIQUE 로 두고 ON CONFLICT DO NOTHING 으로 막는다.
 기존 행은 NULL 이다 (PostgreSQL UNIQUE 는 NULL 을 서로 다른 값으로 본다).
 """
-from typing import Sequence, Union
 
-from alembic import op
+from collections.abc import Sequence
+
 import sqlalchemy as sa
 
+from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = '7b1e4c2a9f10'
-down_revision: Union[str, Sequence[str], None] = '3d954ef3e0ca'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "7b1e4c2a9f10"
+down_revision: str | Sequence[str] | None = "3d954ef3e0ca"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

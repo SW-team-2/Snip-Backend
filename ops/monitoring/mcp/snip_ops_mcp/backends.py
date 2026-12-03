@@ -83,7 +83,11 @@ class Kubernetes:
         if name == "snip-db":
             # failover 하면 primary Pod 가 바뀐다. 오퍼레이터가 붙이는 역할 라벨로 찾는다.
             body = await self._get("pods", labelSelector=PG_PRIMARY_SELECTOR)
-            primary = [p for p in (body or {}).get("items", []) if not p["metadata"].get("deletionTimestamp")]
+            primary = [
+                p
+                for p in (body or {}).get("items", [])
+                if not p["metadata"].get("deletionTimestamp")
+            ]
             if primary:
                 return primary[0]
             return await self._get("pods/snip-db-0")
