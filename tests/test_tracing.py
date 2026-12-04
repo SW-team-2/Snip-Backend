@@ -52,6 +52,7 @@ def traced(monkeypatch):
     exporter = InMemorySpanExporter()
     settings = _settings(otel_exporter_otlp_endpoint="http://collector:4318/", deploy_env="dev")
     assert setup_tracing(app, engine, settings, exporter=exporter) is True
+    app.state.engine = engine
     try:
         yield TestClient(app), exporter
     finally:
@@ -124,3 +125,14 @@ def test_no_asgi_inner_spans(traced):
     client.get("/ping")
     names = [s.name for s in exporter.get_finished_spans()]
     assert not [n for n in names if n.endswith((" http receive", " http send"))], names
+
+
+def test_db_query_outside_request_not_traced(traced):
+    """요청 밖의 쿼리(readinessProbe 의 DB 확인 등)는 부모 없는 트레이스를 만들지 않는다."""
+    client, exporter = traced
+    with client.app.state.engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    assert exporter.get_finished_spans() == ()
+
+    client.get("/ping")  # 요청 안의 쿼리는 그대로 남는다
+    assert any(s.name.startswith("SELECT") for s in exporter.get_finished_spans())
