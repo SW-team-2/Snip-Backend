@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+# 측정 도구의 테스트라 tests/ (CI) 가 아니라 여기에 둔다. 실행: python -m pytest loadtest/
 _spec = importlib.util.spec_from_file_location(
-    "failover", Path(__file__).resolve().parents[1] / "loadtest" / "failover.py"
+    "failover", Path(__file__).resolve().parent / "failover.py"
 )
 failover = importlib.util.module_from_spec(_spec)
 sys.modules["failover"] = failover  # dataclass 가 모듈을 찾는다

@@ -11,6 +11,7 @@
 | `snip.js` | k6 시나리오. 요청 묶음(`MIX`)을 정해진 강도(`TEST_TYPE`)로 실행 |
 | `run.sh` | Jenkins 서버에서 k6 를 Docker 이미지로 실행하고 결과를 `results/` 에 저장 |
 | `failover.py` | 장애 복구 측정: Pod 를 강제 삭제하고 RTO(복구 시간) · RPO(데이터 유실)를 잼 (7장) |
+| `test_failover.py` | `failover.py` 의 RTO · RPO 계산 테스트. CI 에서는 돌지 않으므로 스크립트를 고치면 `python -m pytest loadtest/` 로 직접 실행 |
 
 ---
 
