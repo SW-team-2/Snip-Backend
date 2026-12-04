@@ -59,15 +59,15 @@
 
 ### 데이터 준비 (측정할 때마다 매번)
 
-Jenkins 서버의 이 레포 폴더에서 실행합니다.
+kubectl 이 되는 팀 서버(sogang004)의 이 레포 폴더에서 실행합니다.
 
 ```bash
-ssh <계정>@<팀서버IP> \
-  "docker exec -i snip-dev-db psql -U snip -d snip -v links=10000 -v clicks=500000 -v skew=3" \
+kubectl -n snip-dev exec -i snip-db-0 -c snip-db -- \
+  sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v links=10000 -v clicks=500000 -v skew=3' \
   < loadtest/seed.sql
 ```
 
-- `-U`, `-d` 는 개발용 `.env` 의 `POSTGRES_USER`, `POSTGRES_DB` 값입니다.
+- DB 사용자 · 이름은 DB Pod 의 환경변수(`POSTGRES_USER`, `POSTGRES_DB`)를 그대로 씁니다.
 - `links`, `skew` 는 k6 의 `LINKS`, `SKEW` 와 **같은 값**이어야 합니다.
 - 기본값(링크 1만, 클릭 50만)은 로컬에서 약 5초 걸립니다.
 
@@ -122,8 +122,8 @@ k6 결과만으로는 **어디가 병목인지** 알 수 없습니다. 테스트
 | --- | --- | --- |
 | k6 | RPS, p50 · p95 · p99, 에러율 | `results/*.json`, `results/*.html`(시간별 그래프), 실행 화면 |
 | 백엔드 | 요청 수, 응답 시간, 통계 집계 시간 | `GET /metrics` (Prometheus 형식) |
-| 백엔드 · DB 컨테이너 | CPU, 메모리 | 팀 서버에서 `docker stats snip-dev-api snip-dev-db` |
-| DB | 현재 연결 수 | `docker exec snip-dev-db psql -U snip -d snip -c "select count(*) from pg_stat_activity"` |
+| 백엔드 · DB Pod | CPU, 메모리 | sogang004 에서 `kubectl -n snip-dev top pod` (metrics-server 가 없으면 Grafana) |
+| DB | 현재 연결 수 | `kubectl -n snip-dev exec snip-db-0 -c snip-db -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "select count(*) from pg_stat_activity"'` |
 
 > **아직 설정되지 않은 것**: 느린 쿼리 집계(`pg_stat_statements`)는 PostgreSQL 설정을 바꿔야 켜집니다. 통계 API 가 병목으로 보이면 그때 추가합니다.
 

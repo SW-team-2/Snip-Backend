@@ -45,6 +45,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -546,7 +547,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--target", choices=["api", "db", "redis"], required=True)
     p.add_argument("--label", default="test", help="결과 파일 이름 (예: baseline, lb, replica)")
-    p.add_argument("--api", default="http://127.0.0.1:5003", help="개발 API 주소")
+    p.add_argument("--api", default="http://127.0.0.1:8888", help="개발 API 주소")
     p.add_argument("--before", type=int, default=20, help="장애 전 정상 상태 측정(초)")
     p.add_argument("--stable", type=int, default=20, help="마지막 실패 뒤 이만큼 성공하면 끝(초)")
     p.add_argument("--max-after", type=int, default=300, help="장애 뒤 최대 측정 시간(초)")
@@ -562,8 +563,8 @@ def parse_args(argv=None):
 def main(argv=None) -> int:
     args = parse_args(argv)
     args.api = args.api.rstrip("/")
-    if any(f":{port}" in args.api for port in ("5001", "5002")):
-        sys.exit("운영 주소(5001 · 5002)는 측정하지 않습니다. 개발 API(5003)를 쓰세요.")
+    if urllib.parse.urlsplit(args.api).port in (8000, 8080):
+        sys.exit("운영 주소(8000 · 8080)는 측정하지 않습니다. 개발 API(8888)를 쓰세요.")
 
     status, _ = http("GET", f"{args.api}/healthz", timeout=5)
     if status != 200:

@@ -91,4 +91,4 @@ def test_data_loss_compares_acknowledged_links_with_db():
 
 def test_production_address_is_refused():
     with pytest.raises(SystemExit):
-        failover.main(["--target", "api", "--api", "http://127.0.0.1:5001", "--yes"])
+        failover.main(["--target", "api", "--api", "http://163.239.77.77:8000", "--yes"])
