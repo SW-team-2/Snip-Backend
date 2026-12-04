@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 5,
+  "version": 6,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
@@ -637,8 +637,8 @@
     },
     {
       "type": "table",
-      "title": "느린 요청 (300ms 초과)",
-      "description": "운영 API 요청 중 300ms 를 넘긴 것. Trace ID 를 누르면 아래에 구간별 소요 시간이 나온다.",
+      "title": "느린 요청 (100ms 초과)",
+      "description": "운영 API 요청 중 100ms 를 넘긴 것. Trace ID 를 누르면 아래에 구간별 소요 시간이 나온다.",
       "datasource": {
         "type": "tempo",
         "uid": "snip-tempo"
@@ -657,7 +657,7 @@
             "uid": "snip-tempo"
           },
           "queryType": "traceql",
-          "query": "{ resource.service.name = \"snip-api\" && resource.deployment.environment.name = \"prod\" && kind = server && duration > 300ms }",
+          "query": "{ resource.service.name = \"snip-api\" && resource.deployment.environment.name = \"prod\" && kind = server && duration > 100ms }",
           "limit": 20,
           "spss": 3,
           "tableType": "traces"
