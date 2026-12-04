@@ -37,7 +37,7 @@ snip-api ──(host :8000)───▶ snip-prometheus ──▶ snip-alertmana
 snip-api Pod ──OTLP/HTTP──▶ 172.17.0.1:4318 (snip-alloy) ──OTLP/gRPC──▶ snip-tempo:4317 ◀── Grafana
 ```
 
-- **앱**: `OTEL_EXPORTER_OTLP_ENDPOINT` 가 있을 때만 켜진다 (`app/core/tracing.py`). FastAPI 요청, SQLAlchemy 쿼리, anthropic SDK 호출이 span 이 된다. `/healthz`, `/metrics` 는 남기지 않는다.
+- **앱**: `OTEL_EXPORTER_OTLP_ENDPOINT` 가 있을 때만 켜진다 (`app/core/tracing.py`). FastAPI 요청, SQLAlchemy 쿼리, anthropic SDK 호출이 span 이 된다. `/healthz`, `/metrics` 는 남기지 않는다. 트레이스는 들어온 요청에서만 시작하므로, 요청 밖의 쿼리(readinessProbe 의 DB 확인 등)는 남지 않는다.
 - **방문자 IP 는 남기지 않는다**: span 의 접속 주소 속성(`net.peer.ip`, `client.address` 등)은 앱에서 내보내기 전에 지운다.
 - **요청 ID · 로그 연결**: 서버 span 에 `snip.request_id`(응답 헤더 `X-Request-Id` 값)가 붙고, 요청 중에 남긴 로그 JSON 에는 `trace_id` 가 붙는다.
 - **Alloy 수신 포트**는 Docker 브리지 주소(`docker0`, 기본 `172.17.0.1`)에만 연다. 같은 서버의 Pod 는 닿고, 서버 밖(학교망)에서는 닿지 않는다. 주소를 바꾸려면 `.env` 에 `OTLP_BIND_ADDR=...`.
@@ -69,16 +69,17 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
 
 ### Grafana 에서 보기
 
-**대시보드 Snip / Snip API (운영)**의 맨 아래 **트레이스 (Tempo, 운영)** 구역:
+**대시보드 Snip / Snip API (운영)**에서 **경로별 응답 시간 (p50 / p95)** 바로 아래 **트레이스 (Tempo, 운영)** 구역. 지표로 언제 · 어느 API 가 느린지 보고, 바로 아래에서 그 요청의 원인 구간을 연다:
 
 | 패널 | 내용 |
 | --- | --- |
-| 느린 요청 (300ms 초과) | 운영 API 요청 중 300ms 를 넘긴 것 (최근 20건) |
+| 느린 요청 (100ms 초과) | 운영 API 요청 중 100ms 를 넘긴 것 (최근 20건) |
 | 서버 오류 (5xx) | 운영 API 요청 중 5xx 로 끝난 것 (최근 20건) |
-| 요청 ID 로 찾기 | 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
-| 선택한 트레이스 | 위 표에서 **Trace ID 를 누르면** 그 요청이 API · DB · Claude API 에서 쓴 시간을 막대(워터폴)로. 맨 위 **Trace ID** 칸에 직접 넣어도 된다. 비어 있으면 "trace id is required" 가 보이는 것이 정상 |
+| 최근 요청 | 운영 API 의 최근 요청 20건. 트레이스가 잘 쌓이고 있는지 여기서 본다 |
+| 요청 ID 로 찾기 | **맨 아래 접힌 구역**(사용자 문의 대응). 펼친 뒤 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
+| 선택한 트레이스 | 위 표에서 **Trace ID 를 누르면** 그 요청이 API · DB · Claude API 에서 쓴 시간을 막대(워터폴)로. 맨 위 **Trace ID** 칸에 직접 넣어도 된다 |
 
-- **Explore → 데이터소스 Tempo → Search**: Service Name `snip-api`, 환경은 `deployment.environment.name`, 느린 요청은 Duration 으로 거른다. TraceQL 예: `{ resource.deployment.environment.name = "prod" && duration > 300ms }`
+- **Explore → 데이터소스 Tempo → Search**: Service Name `snip-api`, 환경은 `deployment.environment.name`, 느린 요청은 Duration 으로 거른다. TraceQL 예: `{ resource.deployment.environment.name = "prod" && duration > 100ms }`
 - **요청 ID 로 찾기**: `{ span.snip.request_id = "<X-Request-Id 값>" }`
 - **로그 → 트레이스**: Explore → Loki 에서 snip-api 로그 줄을 펼치면 `TraceID` 옆 **Tempo 에서 보기** 링크
 - **트레이스 → 로그**: 트레이스의 span 에서 **Logs for this span** (같은 `trace_id` 의 snip-api 로그)

@@ -106,7 +106,33 @@ def setup_tracing(
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor
-    from opentelemetry.sdk.trace.sampling import ParentBased, TraceIdRatioBased
+    from opentelemetry.sdk.trace.sampling import (
+        Decision,
+        ParentBased,
+        Sampler,
+        SamplingResult,
+        TraceIdRatioBased,
+    )
+    from opentelemetry.trace import SpanKind
+
+    class RequestRootSampler(Sampler):
+        """트레이스는 들어온 요청(SERVER span)에서만 시작한다.
+
+        요청 밖의 DB 쿼리(readinessProbe 의 /healthz DB 확인 등)는 트레이스로 만들지 않는다.
+        /healthz 요청은 EXCLUDED_URLS 로 빠지지만, 그 안의 쿼리가 부모 없는 트레이스로
+        5초마다 남았다.
+        """
+
+        def __init__(self, rate: float) -> None:
+            self._ratio = TraceIdRatioBased(rate)
+
+        def should_sample(self, parent_context, trace_id, name, kind=None, **kwargs):
+            if kind is not SpanKind.SERVER:
+                return SamplingResult(Decision.DROP)
+            return self._ratio.should_sample(parent_context, trace_id, name, kind, **kwargs)
+
+        def get_description(self) -> str:
+            return f"RequestRootSampler{{{self._ratio.get_description()}}}"
 
     attributes = {"service.name": settings.otel_service_name, "service.version": __version__}
     if settings.deploy_env:
@@ -114,8 +140,8 @@ def setup_tracing(
     ratio = min(max(settings.otel_traces_sampler_arg, 0.0), 1.0)
     provider = TracerProvider(
         resource=Resource.create(attributes),
-        # 들어온 요청에 이미 트레이스가 있으면 그 결정을 따르고, 없으면 비율대로 고른다.
-        sampler=ParentBased(TraceIdRatioBased(ratio)),
+        # 들어온 요청에 이미 트레이스가 있으면 그 결정을 따르고, 없으면 요청만 비율대로 고른다.
+        sampler=ParentBased(root=RequestRootSampler(ratio)),
     )
     if exporter is not None:
         provider.add_span_processor(SimpleSpanProcessor(_ClientAddressStripper(exporter)))
