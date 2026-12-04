@@ -7,7 +7,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 3,
+  "version": 4,
   "refresh": "30s",
   "time": {
     "from": "now-3h",
@@ -34,6 +34,26 @@
       {
         "name": "search",
         "label": "로그 검색",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "request_id",
+        "label": "요청 ID",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      },
+      {
+        "name": "trace_id",
+        "label": "Trace ID",
         "type": "textbox",
         "query": "",
         "current": {
@@ -601,6 +621,229 @@
           "expr": "{container=~\"$container\"} |~ \"$search\""
         }
       ]
+    },
+    {
+      "type": "row",
+      "title": "트레이스 (Tempo, 운영)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [],
+      "id": 11
+    },
+    {
+      "type": "table",
+      "title": "느린 요청 (300ms 초과)",
+      "description": "운영 API 요청 중 300ms 를 넘긴 것. Trace ID 를 누르면 아래에 구간별 소요 시간이 나온다.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "snip-tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "snip-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"snip-api\" && resource.deployment.environment.name = \"prod\" && kind = server && duration > 300ms }",
+          "limit": 20,
+          "spss": 3,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "이 대시보드에서 보기",
+                    "url": "/d/snip-api/snip-api?${__url_time_range}&${container:queryparam}&${search:queryparam}&${request_id:queryparam}&var-trace_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Start time",
+            "desc": true
+          }
+        ]
+      },
+      "id": 12
+    },
+    {
+      "type": "table",
+      "title": "서버 오류 (5xx)",
+      "description": "운영 API 요청 중 5xx 로 끝난 것. Trace ID 를 누르면 아래에 구간별 소요 시간이 나온다.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "snip-tempo"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "snip-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ resource.service.name = \"snip-api\" && resource.deployment.environment.name = \"prod\" && kind = server && span.http.status_code >= 500 }",
+          "limit": 20,
+          "spss": 3,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "이 대시보드에서 보기",
+                    "url": "/d/snip-api/snip-api?${__url_time_range}&${container:queryparam}&${search:queryparam}&${request_id:queryparam}&var-trace_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Start time",
+            "desc": true
+          }
+        ]
+      },
+      "id": 13
+    },
+    {
+      "type": "table",
+      "title": "요청 ID 로 찾기",
+      "description": "위 '요청 ID' 칸에 응답 헤더 X-Request-Id 값(로그의 request_id)을 넣는다.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "snip-tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "snip-tempo"
+          },
+          "queryType": "traceql",
+          "query": "{ span.snip.request_id = \"${request_id}\" }",
+          "limit": 20,
+          "spss": 3,
+          "tableType": "traces"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traceID"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "이 대시보드에서 보기",
+                    "url": "/d/snip-api/snip-api?${__url_time_range}&${container:queryparam}&${search:queryparam}&${request_id:queryparam}&var-trace_id=${__value.raw}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Start time",
+            "desc": true
+          }
+        ]
+      },
+      "id": 14
+    },
+    {
+      "type": "traces",
+      "title": "선택한 트레이스 ${trace_id}",
+      "description": "위 표에서 Trace ID 를 누르거나 맨 위 'Trace ID' 칸에 값을 넣으면, 그 요청이 API · DB · Claude API 에서 쓴 시간을 보여 준다. 비어 있으면 '트레이스 ID 없음' 오류가 보이는 것이 정상이다.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "snip-tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 24,
+        "h": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "snip-tempo"
+          },
+          "queryType": "traceId",
+          "query": "${trace_id}"
+        }
+      ],
+      "id": 15
     }
   ]
 }

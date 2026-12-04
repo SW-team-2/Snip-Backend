@@ -69,6 +69,15 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
 
 ### Grafana 에서 보기
 
+**대시보드 Snip / Snip API (운영)**의 맨 아래 **트레이스 (Tempo, 운영)** 구역:
+
+| 패널 | 내용 |
+| --- | --- |
+| 느린 요청 (300ms 초과) | 운영 API 요청 중 300ms 를 넘긴 것 (최근 20건) |
+| 서버 오류 (5xx) | 운영 API 요청 중 5xx 로 끝난 것 (최근 20건) |
+| 요청 ID 로 찾기 | 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
+| 선택한 트레이스 | 위 표에서 **Trace ID 를 누르면** 그 요청이 API · DB · Claude API 에서 쓴 시간을 막대(워터폴)로. 맨 위 **Trace ID** 칸에 직접 넣어도 된다. 비어 있으면 "trace id is required" 가 보이는 것이 정상 |
+
 - **Explore → 데이터소스 Tempo → Search**: Service Name `snip-api`, 환경은 `deployment.environment.name`, 느린 요청은 Duration 으로 거른다. TraceQL 예: `{ resource.deployment.environment.name = "prod" && duration > 300ms }`
 - **요청 ID 로 찾기**: `{ span.snip.request_id = "<X-Request-Id 값>" }`
 - **로그 → 트레이스**: Explore → Loki 에서 snip-api 로그 줄을 펼치면 `TraceID` 옆 **Tempo 에서 보기** 링크
