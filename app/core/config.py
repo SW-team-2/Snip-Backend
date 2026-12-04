@@ -24,6 +24,24 @@ class Settings(BaseSettings):
     summary_model: str = "claude-sonnet-5-5"
     # 같은 링크의 요약을 다시 만들지 않고 돌려주는 시간(초). 호출 비용을 줄인다.
     summary_cache_seconds: int = 1800
+    # IP 별 요청 제한(#75). IP 는 request.client.host 이고, 프록시 뒤에서는 uvicorn 의
+    # FORWARDED_ALLOW_IPS 가 맞게 설정돼 있어야 방문자마다 다른 IP 로 보인다.
+    # 그 전에 켜면 모든 방문자가 프록시 IP 하나로 묶여 함께 막히므로 기본은 끈다.
+    rate_limit_enabled: bool = False
+    rate_limit_redirect_rps: float = 10  # GET /{code}: IP 당 초당 요청 수
+    rate_limit_redirect_burst: int = 20
+    rate_limit_api_rps: float = 20  # /api/*: IP 당 초당 요청 수
+    rate_limit_api_burst: int = 40
+    # /{code} 404 가 SCAN_WINDOW 초 안에 SCAN_404_LIMIT 번 → 그 IP 의 /{code} 를 SCAN_BLOCK 초 차단
+    rate_limit_scan_404_limit: int = 20
+    rate_limit_scan_window_seconds: int = 60
+    rate_limit_scan_block_seconds: int = 600
+    # 분산 트레이스(app/core/tracing.py). 수집 주소가 비어 있으면 끈다.
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "snip-api"
+    otel_traces_sampler_arg: float = 1.0
+    # prod / dev. Jenkins 가 배포 대상에 맞게 .env 에 넣는다. 트레이스의 환경 구분에 쓴다.
+    deploy_env: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:

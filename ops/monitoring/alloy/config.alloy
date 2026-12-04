@@ -1,4 +1,5 @@
 // 운영 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다. docker compose 와 쿠버네티스 Pod 로그를 모두 지원한다.
+// 앱이 보내는 트레이스(OTLP)를 받아 Tempo 로 넘긴다 (맨 아래).
 // 팀 서버는 공용이므로 다른 컨테이너 로그는 수집하지 않는다.
 
 discovery.docker "containers" {
@@ -101,5 +102,45 @@ loki.process "snip" {
 loki.write "default" {
   endpoint {
     url = "http://snip-loki:3100/loki/api/v1/push"
+  }
+}
+
+// ── 분산 트레이스 (앱 → Alloy → Tempo) ────────────────────────────────────
+// snip-api Pod 가 OTLP/HTTP 로 보낸다 (OTEL_EXPORTER_OTLP_ENDPOINT, app/core/tracing.py).
+// 호스트 포트는 docker-compose.yml 에서 Docker 브리지 주소(기본 172.17.0.1)에만 연다:
+// 서버 안의 Pod 는 닿고, 서버 밖에서는 닿지 않는다.
+otelcol.receiver.otlp "snip" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    traces = [otelcol.processor.memory_limiter.snip.input]
+  }
+}
+
+// Tempo 가 느려도 Alloy 가 메모리를 다 쓰지 않게 한도를 넘으면 받지 않는다 (앱은 버리고 계속 동작).
+otelcol.processor.memory_limiter "snip" {
+  check_interval = "1s"
+  limit          = "200MiB"
+
+  output {
+    traces = [otelcol.processor.batch.snip.input]
+  }
+}
+
+otelcol.processor.batch "snip" {
+  output {
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "snip-tempo:4317"
+
+    tls {
+      insecure = true                  // snip-monitoring 네트워크 안의 통신
+    }
   }
 }

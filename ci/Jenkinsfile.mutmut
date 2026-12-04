@@ -1,0 +1,48 @@
+// mutation test (#88) 수동 실행 파이프라인. 배포 파이프라인(Jenkinsfile)과 분리한다.
+//   - 소요 시간·CPU 부담이 커서 push 마다 돌리지 않는다 (트리거 없음, Jenkins 에서 "Build" 로 실행)
+//   - Jenkins Job: Pipeline script from SCM, Script Path = ci/Jenkinsfile.mutmut, 브랜치 = main
+//   - 결과: mutmut-results.txt (변이별 상태), mutmut-cicd-stats.json (집계) 를 빌드 산출물로 보관
+//   - 같은 팀 서버의 운영·개발 컨테이너에 영향을 줄이려고 CPU 를 MUTMUT_CPUS 개로 제한한다
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'MUTMUT_CPUS', defaultValue: '4', description: 'mutmut 컨테이너 CPU 수 (병렬 실행 수와 같음)')
+    }
+
+    options {
+        timeout(time: 60, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    stages {
+        stage('Mutation test') {
+            steps {
+                // Jenkins 가 컨테이너일 때 -v 마운트 경로가 어긋나므로 Test 단계와 같이 docker cp 를 쓴다.
+                // TZ=UTC: 운영 컨테이너와 같은 시간대 (시스템 시간대가 KST 면 일부 변이가 잡히지 않는다)
+                // HYPOTHESIS_PROFILE=mutmut: property test 예제를 고정해 결과가 실행마다 흔들리지 않게 한다
+                sh '''#!/bin/bash
+set -euo pipefail
+rm -f mutmut-results.txt mutmut-cicd-stats.json
+cid=$(docker create --cpus "$MUTMUT_CPUS" -e TZ=UTC -e HYPOTHESIS_PROFILE=mutmut -w /work python:3.13-slim \
+      bash -c "pip install -q -r requirements.txt \
+               && mutmut run --max-children $MUTMUT_CPUS \
+               ; mutmut export-cicd-stats \
+               ; mutmut results --all true > /work/mutmut-results.txt")
+trap 'docker rm -f "$cid" >/dev/null' EXIT
+docker cp . "$cid":/work
+docker start -a "$cid" | tail -n 5
+docker cp "$cid":/work/mutmut-results.txt mutmut-results.txt
+docker cp "$cid":/work/mutants/mutmut-cicd-stats.json mutmut-cicd-stats.json
+cat mutmut-cicd-stats.json
+'''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'mutmut-results.txt, mutmut-cicd-stats.json', allowEmptyArchive: true
+        }
+    }
+}

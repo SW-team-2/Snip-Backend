@@ -6,7 +6,7 @@ prod(snip-prod)를 쿠버네티스로 옮긴 뒤에도 Docker로 도는 `~/snip-
 |---|---|---|
 | ops-mcp | Bearer 토큰 + CA (`CONTAINER_BACKEND=k8s`) | pods get/list |
 | ops-runner | kubeconfig (`deployctl.sh`의 kubectl) | deployments get/list/watch, `snip-api`만 patch, replicasets/pods/pods/log 조회, `snip-db-0`만 exec |
-| Prometheus | 권한 없음. 호스트 포트 `host.docker.internal:5001` 수집 | - |
+| Prometheus | 권한 없음. 호스트 포트 `host.docker.internal:8000` 수집 | - |
 | Alloy | 권한 없음. `/var/log/pods` 파일 수집 | - |
 
 Secret, 다른 Deployment, 다른 namespace에는 접근할 수 없습니다(`kubectl auth can-i`로 확인함).

@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.routing import Match
 
 from app.core.metrics import UNHANDLED_EXCEPTIONS
 
@@ -23,6 +24,9 @@ _INVALID_BODY_MESSAGE = "요청 본문이 올바른 JSON 형식이 아닙니다.
 # FastAPI 가 본문을 읽지 못했을 때(UTF-8 이 아닌 인코딩 등) 올리는 400 의 detail 문구.
 _FASTAPI_BODY_PARSE_DETAIL = "There was an error parsing the body"
 
+# 405 응답의 Allow 를 만들 때 확인하는 메서드 (TRACE · CONNECT 는 쓰지 않는다)
+_HTTP_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+
 
 class AppError(Exception):
     def __init__(self, status_code: int, code: str, message: str, field: str | None = None):
@@ -33,11 +37,16 @@ class AppError(Exception):
 
 
 def error_response(
-    status_code: int, code: str, message: str, field: str | None = None
+    status_code: int,
+    code: str,
+    message: str,
+    field: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
         content={"error": {"code": code, "message": message, "field": field}},
+        headers=headers,
     )
 
 
@@ -64,7 +73,27 @@ async def _http_error_handler(request: Request, exc: StarletteHTTPException) -> 
     if exc.status_code == 400 and exc.detail == _FASTAPI_BODY_PARSE_DETAIL:
         return error_response(422, "VALIDATION_ERROR", _INVALID_BODY_MESSAGE)
     # 명세에 없는 프레임워크 수준 에러(존재하지 않는 경로, 허용되지 않은 메서드 등)
-    return error_response(exc.status_code, f"HTTP_{exc.status_code}", str(exc.detail))
+    # 프레임워크가 붙인 헤더는 그대로 전달하고, 405 는 Allow 를 바로잡는다 (RFC 9110, #95)
+    headers = dict(exc.headers or {})
+    if exc.status_code == 405:
+        headers["Allow"] = _allowed_methods(request)
+    return error_response(
+        exc.status_code, f"HTTP_{exc.status_code}", str(exc.detail), headers=headers or None
+    )
+
+
+def _allowed_methods(request: Request) -> str:
+    """이 경로에서 실제로 처리되는 메서드 목록.
+
+    Starlette 는 경로가 맞는 첫 라우트의 메서드만 Allow 에 넣는다.
+    /api/links 처럼 GET · POST 가 다른 함수면 한쪽이 빠지므로, 메서드마다 맞는 라우트가 있는지 본다.
+    """
+    allowed = []
+    for method in _HTTP_METHODS:
+        scope = {**request.scope, "method": method}
+        if any(route.matches(scope)[0] == Match.FULL for route in request.app.router.routes):
+            allowed.append(method)
+    return ", ".join(allowed)
 
 
 class _UnhandledErrorMiddleware(BaseHTTPMiddleware):

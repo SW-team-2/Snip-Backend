@@ -9,6 +9,8 @@ from app.core.db import MAX_CONCURRENT_REQUESTS, engine
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestContextMiddleware, setup_logging
 from app.core.metrics import MetricsMiddleware, register_db_pool_collector, set_build_info
+from app.core.rate_limit import RateLimiter, RateLimitMiddleware
+from app.core.tracing import setup_tracing
 
 settings = get_settings()
 setup_logging(settings.log_format, settings.log_level)
@@ -28,6 +30,24 @@ app.add_middleware(
     limit=MAX_CONCURRENT_REQUESTS,
     exempt_paths=frozenset({"/metrics"}),
 )
+# IP 별 요청 제한. 동시 처리 제한 바깥에 두어 거절할 요청이 DB 차례를 기다리지 않게 하고,
+# CORS · 메트릭 안쪽에 두어 429 에도 CORS 헤더가 붙고 요청 수 · 응답 시간에 집계되게 한다.
+# 헬스체크 · 수집은 공격 중에도 동작해야 하므로 제외한다.
+rate_limiter = RateLimiter(
+    enabled=settings.rate_limit_enabled,
+    redirect_rate=settings.rate_limit_redirect_rps,
+    redirect_burst=settings.rate_limit_redirect_burst,
+    api_rate=settings.rate_limit_api_rps,
+    api_burst=settings.rate_limit_api_burst,
+    scan_404_limit=settings.rate_limit_scan_404_limit,
+    scan_window=settings.rate_limit_scan_window_seconds,
+    scan_block=settings.rate_limit_scan_block_seconds,
+)
+app.add_middleware(
+    RateLimitMiddleware,
+    limiter=rate_limiter,
+    exempt_paths=frozenset({"/healthz", "/metrics"}),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -43,6 +63,9 @@ app.add_middleware(MetricsMiddleware)
 # 요청 ID 는 가장 바깥에서 정한다.
 # 그래야 안쪽 모든 미들웨어·엔드포인트·백그라운드 작업 로그에 붙는다.
 app.add_middleware(RequestContextMiddleware)
+# 트레이스 미들웨어는 위 미들웨어들보다도 바깥에 붙는다 (instrument_app 이 맨 바깥을 감싼다).
+# 그래서 접근 로그를 남기는 시점에도 요청의 span 이 살아 있어 로그에 trace_id 가 붙는다.
+setup_tracing(app, engine, settings)
 
 app.include_router(ops.router)
 app.include_router(users.router)

@@ -1,3 +1,4 @@
+import unicodedata
 from datetime import UTC, datetime
 from typing import Annotated, Generic, TypeVar
 
@@ -21,6 +22,14 @@ def user_message_error(
     return PydanticCustomError(
         USER_MESSAGE_ERROR_TYPE, message, {"status_code": status_code, "code": code}
     )
+
+
+def has_control_char(value: str) -> bool:
+    """유니코드 제어 문자(Cc: NUL, 탭, 줄바꿈, ESC, DEL 등)가 있는지.
+
+    운영 DB(Postgres) 는 NUL 이 든 문자열을 저장하지 못해 500 이 된다 (#93).
+    """
+    return any(unicodedata.category(c) == "Cc" for c in value)
 
 
 def _to_utc_iso(value: datetime) -> str:

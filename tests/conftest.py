@@ -5,13 +5,29 @@ os.environ.setdefault("VISITOR_HASH_SALT", "test-salt")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from hypothesis import settings as hypothesis_settings  # noqa: E402
 from sqlalchemy import create_engine  # noqa: E402
 from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from app.api.summary import get_claude_client  # noqa: E402
 from app.core.db import get_db, get_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
+
+# Hypothesis 공통 설정
+# - deadline 없음: Jenkins 컨테이너는 실행 속도 편차가 커서 예제별 시간 제한이 간헐 실패를 만든다.
+# - 예제 DB(.hypothesis/) 는 쓸 수 있을 때만: Jenkins 는 root 소유 /app 에서 돌아 쓰기가 안 된다.
+_hypothesis_profile = {"deadline": None}
+if not os.access(os.getcwd(), os.W_OK):
+    _hypothesis_profile["database"] = None
+hypothesis_settings.register_profile("snip", **_hypothesis_profile)
+# mutation test(#88) 용: 같은 예제를 매번 써서 변이마다 결과가 흔들리지 않게 한다.
+# HYPOTHESIS_PROFILE=mutmut mutmut run
+hypothesis_settings.register_profile(
+    "mutmut", parent=hypothesis_settings.get_profile("snip"), derandomize=True, database=None
+)
+hypothesis_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "snip"))
 
 
 @pytest.fixture
@@ -45,3 +61,45 @@ def client(db_session, session_factory):
         yield TestClient(app)
     finally:
         app.dependency_overrides.clear()
+
+
+class FakeClaude:
+    """anthropic.Anthropic 처럼 client.messages.create(...) 로 부를 수 있는 가짜. 실제 호출 없음.
+
+    text: 돌려줄 요약, error: 설정하면 호출 시 그 예외를 낸다. 호출 인자는 calls 에 쌓인다.
+    """
+
+    DEFAULT_TEXT = "- 인스타그램에서 가장 많이 유입돼요.\n제안: 저녁 시간에 공유해 보세요."
+
+    class _Block:
+        type = "text"
+
+        def __init__(self, text):
+            self.text = text
+
+    class _Response:
+        def __init__(self, text):
+            self.content = [FakeClaude._Block(text)]
+
+    def __init__(self, text=DEFAULT_TEXT, error=None):
+        self.text = text
+        self.error = error
+        self.calls = []
+        self.messages = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self._Response(self.text)
+
+
+@pytest.fixture
+def fake_claude():
+    """get_claude_client 를 가짜 Claude 로 바꾼다. 테스트에서 text · error 를 바꿔 쓴다."""
+    fake = FakeClaude()
+    app.dependency_overrides[get_claude_client] = lambda: fake
+    try:
+        yield fake
+    finally:
+        app.dependency_overrides.pop(get_claude_client, None)

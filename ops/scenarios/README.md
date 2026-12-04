@@ -117,7 +117,7 @@ Discord 보고 화면(분석 · 승인 · 스레드)은 캡처해 같은 폴더�
 | 변수 | 기본값 | 내용 |
 | --- | --- | --- |
 | `DEPLOY_DIR` | `~/snip-backend` | 운영 배포 폴더 |
-| `API_URL` | `http://localhost:5001` | 운영 API |
+| `API_URL` | `http://localhost:8000` | 운영 API |
 | `RESULTS_DIR` | `~/snip-scenario-results` | 결과 폴더 |
 | `TRAFFIC_RPS` | `2` | 시나리오 1 · 2 의 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |
 | `BASELINE_SECONDS` | `60` | 장애 전 정상 트래픽 시간 |

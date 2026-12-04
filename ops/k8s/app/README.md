@@ -2,8 +2,8 @@
 
 ```
 base/                 db(StatefulSet+PVC), api(Deployment, initContainer 로 alembic), web(Deployment), Service
-overlays/dev/         namespace snip-dev,  NodePort 5003/5004
-overlays/prod/        namespace snip-prod, NodePort 5001/5002
+overlays/dev/         namespace snip-dev,  NodePort 8888/8081
+overlays/prod/        namespace snip-prod, NodePort 8000/8080
 cutover.sh            docker → k8s 전환 (기존 컨테이너 정지, DB 최종 복사, 호스트 포트 적용)
 make-secret.sh        서버 .env → Secret snip-env   (비밀값은 Git 에 두지 않는다)
 make-pull-secret.sh   서버 docker login → imagePullSecret dockerhub (hjkim18/snip-backend 가 비공개)
@@ -14,8 +14,8 @@ make-pull-secret.sh   서버 docker login → imagePullSecret dockerhub (hjkim18
 ```bash
 ./make-secret.sh dev                 # ~/snip-backend-dev/.env
 ./make-pull-secret.sh snip-dev
-kubectl kustomize overlays/dev | sed 's/nodePort: 5003/nodePort: 15003/; s/nodePort: 5004/nodePort: 15004/' | kubectl apply -f -
-# ... 15003/15004 로 테스트 ...
+kubectl kustomize overlays/dev | sed 's/nodePort: 8888/nodePort: 18888/; s/nodePort: 8081/nodePort: 18081/' | kubectl apply -f -
+# ... 18888/18081 로 테스트 ...
 ./cutover.sh dev                     # Jenkinsfile 의 dev runtime 이 k8s 인 커밋이 main 에 머지된 뒤
 ```
 

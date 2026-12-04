@@ -3,7 +3,7 @@
 
 SCENARIO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEPLOY_DIR="${DEPLOY_DIR:-$HOME/snip-backend}"        # 운영 배포 폴더 (docker-compose.yml · .env · deployctl.sh)
-API_URL="${API_URL:-http://localhost:5001}"           # 운영 API (팀 서버에서 실행)
+API_URL="${API_URL:-http://localhost:8000}"           # 운영 API (팀 서버에서 실행)
 RESULTS_DIR="${RESULTS_DIR:-$HOME/snip-scenario-results}"
 SCENARIO_USER="${SCENARIO_USER:-ops-scenario}"        # 시나리오 데이터 전용 사용자. 끝나면 이 사용자의 데이터를 지운다
 TRAFFIC_RPS="${TRAFFIC_RPS:-2}"                       # 알림 규칙은 분당 3건 이상일 때만 판단한다

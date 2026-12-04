@@ -1,0 +1,77 @@
+# 실험 c4 해결: snip-chaos DB 백업 (#74). 서버 디스크를 쓰므로 적용 전 팀 확인(지환).
+#   kubectl apply -f ops/chaos/c4-backup.yaml
+#   kubectl -n snip-chaos create job --from=cronjob/snip-db-backup snip-db-backup-first   # 첫 백업을 바로 만든다
+# 백업은 DB PVC 와 다른 PVC 에 둔다. StorageClass 의 삭제 정책을 Retain 으로 해서
+# PVC 나 namespace 를 지워도 백업이 담긴 볼륨(PV)은 서버에 남는다.
+# local-path 의 provisioner 이름 확인: kubectl get sc local-path -o jsonpath='{.provisioner}'
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: local-path-retain
+provisioner: rancher.io/local-path
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: snip-db-backup
+  namespace: snip-chaos
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path-retain
+  resources:
+    requests:
+      storage: 1Gi            # 클릭 50만 건 DB 덤프가 약 27MB. 12개 보관
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: snip-db-backup
+  namespace: snip-chaos
+spec:
+  schedule: "*/10 * * * *"    # 10분마다. 잃을 수 있는 데이터(RPO)가 최대 10분
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: snip-db-backup
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: postgres:16
+              env:
+                - name: KEEP
+                  value: "12"
+                - name: POSTGRES_USER
+                  valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_USER}}
+                - name: POSTGRES_PASSWORD
+                  valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_PASSWORD}}
+                - name: POSTGRES_DB
+                  valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_DB}}
+              command:
+                - sh
+                - -c
+                - |
+                  set -e
+                  f=/backup/snip-$(date -u +%Y%m%dT%H%M%SZ).dump
+                  PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -Fc -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$f.tmp"
+                  mv "$f.tmp" "$f"
+                  ls -1t /backup/*.dump | tail -n +$((KEEP + 1)) | xargs -r rm -f
+                  echo "BACKUP $f $(stat -c %s "$f") bytes, 보관 $(ls -1 /backup/*.dump | wc -l)개"
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+          volumes:
+            - name: backup
+              persistentVolumeClaim:
+                claimName: snip-db-backup
