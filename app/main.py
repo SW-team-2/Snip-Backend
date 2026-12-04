@@ -10,6 +10,7 @@ from app.core.exceptions import register_exception_handlers
 from app.core.logging import RequestContextMiddleware, setup_logging
 from app.core.metrics import MetricsMiddleware, register_db_pool_collector, set_build_info
 from app.core.rate_limit import RateLimiter, RateLimitMiddleware
+from app.core.tracing import setup_tracing
 
 settings = get_settings()
 setup_logging(settings.log_format, settings.log_level)
@@ -62,6 +63,9 @@ app.add_middleware(MetricsMiddleware)
 # 요청 ID 는 가장 바깥에서 정한다.
 # 그래야 안쪽 모든 미들웨어·엔드포인트·백그라운드 작업 로그에 붙는다.
 app.add_middleware(RequestContextMiddleware)
+# 트레이스 미들웨어는 위 미들웨어들보다도 바깥에 붙는다 (instrument_app 이 맨 바깥을 감싼다).
+# 그래서 접근 로그를 남기는 시점에도 요청의 span 이 살아 있어 로그에 trace_id 가 붙는다.
+setup_tracing(app, engine, settings)
 
 app.include_router(ops.router)
 app.include_router(users.router)

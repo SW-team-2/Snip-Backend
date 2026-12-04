@@ -1,0 +1,39 @@
+# Tempo 3 (분산 트레이스 저장소). 단일 프로세스(-target=all), 로컬 디스크 저장.
+# 트레이스는 Alloy 가 OTLP 로 넘겨 준다 (alloy/config.alloy). 호스트 포트는 열지 않는다.
+# Grafana 는 snip-tempo:3200 으로 조회한다.
+# 형식 참고: github.com/grafana/tempo v3.1.1 example/docker-compose/single-binary/tempo.yaml
+
+stream_over_http_enabled: true
+
+server:
+  http_listen_port: 3200
+  log_level: warn
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317       # Alloy → Tempo (snip-monitoring 네트워크 안에서만)
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /var/tempo/wal
+    local:
+      path: /var/tempo/blocks
+
+# 보관 기간 7일. Tempo 3 에서는 compactor 대신 backend-scheduler / backend-worker 가 지운다.
+# 트레이스는 용량이 커서 Prometheus(15일)보다 짧게 둔다.
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 168h
+backend_worker:
+  compaction:
+    block_retention: 168h
+
+usage_report:
+  reporting_enabled: false             # Grafana Labs 로 사용 통계를 보내지 않는다

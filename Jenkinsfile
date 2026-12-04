@@ -177,6 +177,7 @@ ssh "$REMOTE" "chmod 755 ${DEPLOY_DIR}/deployctl.sh"
   echo "COMPOSE_PROJECT_NAME=${DEPLOY_PROJECT}"
   echo "DEPLOY_RUNTIME=${DEPLOY_RUNTIME}"
   echo "K8S_NAMESPACE=${K8S_NAMESPACE}"
+  echo "DEPLOY_ENV=${DEPLOY_ENV}"            # prod / dev. 트레이스의 환경 구분 (app/core/tracing.py)
 } | ssh "$REMOTE" "umask 077 && cat > ${DEPLOY_DIR}/.env"
 
 # 원격 스크립트는 stdin 으로 전달되므로, stdin 을 읽는 명령이 뒤쪽 스크립트를 삼키지 않도록

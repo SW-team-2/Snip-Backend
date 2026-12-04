@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     rate_limit_scan_404_limit: int = 20
     rate_limit_scan_window_seconds: int = 60
     rate_limit_scan_block_seconds: int = 600
+    # 분산 트레이스(app/core/tracing.py). 수집 주소가 비어 있으면 끈다.
+    otel_exporter_otlp_endpoint: str = ""
+    otel_service_name: str = "snip-api"
+    otel_traces_sampler_arg: float = 1.0
+    # prod / dev. Jenkins 가 배포 대상에 맞게 .env 에 넣는다. 트레이스의 환경 구분에 쓴다.
+    deploy_env: str = ""
 
     @property
     def cors_origin_list(self) -> list[str]:
