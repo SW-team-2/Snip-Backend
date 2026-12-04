@@ -69,14 +69,14 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
 
 ### Grafana 에서 보기
 
-**대시보드 Snip / Snip API (운영)**의 맨 아래 **트레이스 (Tempo, 운영)** 구역:
+**대시보드 Snip / Snip API (운영)**에서 **경로별 응답 시간 (p50 / p95)** 바로 아래 **트레이스 (Tempo, 운영)** 구역. 지표로 언제 · 어느 API 가 느린지 보고, 바로 아래에서 그 요청의 원인 구간을 연다:
 
 | 패널 | 내용 |
 | --- | --- |
 | 느린 요청 (100ms 초과) | 운영 API 요청 중 100ms 를 넘긴 것 (최근 20건) |
 | 서버 오류 (5xx) | 운영 API 요청 중 5xx 로 끝난 것 (최근 20건) |
 | 최근 요청 | 운영 API 의 최근 요청 20건. 트레이스가 잘 쌓이고 있는지 여기서 본다 |
-| 요청 ID 로 찾기 | 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
+| 요청 ID 로 찾기 | **맨 아래 접힌 구역**(사용자 문의 대응). 펼친 뒤 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
 | 선택한 트레이스 | 위 표에서 **Trace ID 를 누르면** 그 요청이 API · DB · Claude API 에서 쓴 시간을 막대(워터폴)로. 맨 위 **Trace ID** 칸에 직접 넣어도 된다 |
 
 - **Explore → 데이터소스 Tempo → Search**: Service Name `snip-api`, 환경은 `deployment.environment.name`, 느린 요청은 Duration 으로 거른다. TraceQL 예: `{ resource.deployment.environment.name = "prod" && duration > 100ms }`
