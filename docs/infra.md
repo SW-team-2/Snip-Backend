@@ -172,7 +172,7 @@ Gateway 하나를 같이 쓰면 nginx 가 절반으로 줄지만, 개발 설정�
 | 단계 | 구성 | 만드는 법 | 보는 것 |
 | --- | --- | --- | --- |
 | ① 기준선 | 지금 그대로 (API 1, DB 1) | **`scale-out.sh dev` 전에** 측정 (2026-12-05 완료) | mixed 한계 약 210 RPS, RTO API 9.4초 · DB 2.4초 ([결과](../loadtest/reports/2026-12-05-baseline/README.md)) |
-| ② 로드 밸런서 + 수평 확장 | Gateway, API 4 (워커 4대) | `scale-out.sh dev` → `stage.sh lb` | API 처리 능력, Pod 별 분배 |
+| ② 로드 밸런서 + 수평 확장 | Gateway, API 4 (워커 4대) | `scale-out.sh dev` → `stage.sh lb` (2026-12-05 완료) | mixed 한계 약 771 RPS (3.7배), API Pod 장애 시 실패 1건 ([결과](../loadtest/reports/2026-12-05-lb/README.md)) |
 | ③ + 읽기 캐시 | Redis Sentinel, cache-aside | `stage.sh cache` | 리다이렉트 조회 제거 효과, 적중률 |
 | ④ + Write-behind | 클릭 묶음 저장 | `stage.sh full` | 쓰기 병목 해소 효과, 큐 길이 |
 | ⑤ + DB 복제 | CloudNativePG, 통계 → replica | `migrate-db.sh dev` → `stage.sh full` | 통계 지연, **failover 시간(RTO) · 유실(RPO)** |

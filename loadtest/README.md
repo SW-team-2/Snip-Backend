@@ -77,7 +77,7 @@ cd ~/Snip-Backend
 export BASE_URL=http://<팀서버IP>:8888
 
 ./loadtest/run.sh smoke baseline                 # 먼저 정상 동작 확인
-./loadtest/run.sh load baseline                  # 평소 트래픽 (mixed)
+RATE=120 ./loadtest/run.sh load baseline         # 평소 트래픽 (mixed, 초당 120. 기본값 50 이 아니라 120 으로 비교)
 ./loadtest/run.sh stress baseline                # 한계 처리량 (mixed)
 MIX=read  ./loadtest/run.sh stress baseline      # 읽기만의 한계
 MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
@@ -146,7 +146,7 @@ kubectl -n snip-dev exec "$(kubectl -n snip-dev get pod -l cnpg.io/instanceRole=
 | 단계 | 만드는 법 | 라벨 | 추가로 볼 것 |
 | --- | --- | --- | --- |
 | ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 (2026-12-05 측정 완료) | `baseline` | |
-| ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` | `lb` | Pod 별 요청 분배 |
+| ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` (2026-12-05 측정 완료) | `lb` | Pod 별 요청 분배 |
 | ③ + 읽기 캐시 | `./stage.sh cache` | `cache` | 캐시 적중률 |
 | ④ + Write-behind | `./stage.sh full` | `writebehind` | 클릭 큐 길이 |
 | ⑤ + DB 복제 | `migrate-db.sh dev` 후 `./stage.sh full` | `replica` | 복제 지연, failover 시간 |
@@ -188,13 +188,13 @@ cd ~/Snip-Backend/ops/k8s/app
 | 단계 | 최대 RPS (stress, mixed) | 리다이렉트 p95 (load) | 통계 p95 (load) | 읽기 최대 RPS | 쓰기 최대 RPS | 에러율 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 기준선 (2026-12-05, k8s) | 약 210 | 7ms | 36ms | 약 215 | 약 175 | 0% |
-| ② + 로드밸런서 · API 4 | | | | | | |
+| ② + 로드밸런서 · API 4 (2026-12-05) | 약 771 | 7ms | 28ms | 약 771 | 약 688 | 0% |
 | ③ + 읽기 캐시 | | | | | | |
 | ④ + Write-behind | | | | | | |
 | ⑤ + DB 복제 | | | | | | |
 
 - 최대 RPS: `stress` 가 중단된 시점의 초당 요청 수. 끝까지 통과하면 `MAX_RATE` 를 올려서 다시 측정합니다.
-- 기준선의 원본 결과와 해석은 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) 에 있습니다. stress(mixed)는 3회 중간값입니다.
+- 원본 결과와 해석: 기준선 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) · ② [`reports/2026-12-05-lb/`](reports/2026-12-05-lb/README.md). stress(mixed)는 3회 중간값입니다.
 - `results/` 는 커밋하지 않습니다. 발표·비교에 쓸 결과만 `reports/<날짜>-<단계>/` 로 옮겨 커밋합니다.
 
 ---
@@ -238,4 +238,5 @@ python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭
 | --- | --- | --- | --- | --- | --- |
 | 기준선 | api | 9.3초 | 9.4초 | 0 | 0 |
 | 기준선 | db | 2.1초 | 2.4초 | 0 | 0 |
+| ② lb (API 4) | api | 2.1초 (실패 1건) | 0초 | 0 | 0 |
 
