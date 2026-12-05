@@ -226,6 +226,6 @@ python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭
 
 | 단계 | 대상 | RTO 읽기 | RTO 쓰기 | 링크 유실 | 클릭 유실 |
 | --- | --- | --- | --- | --- | --- |
-| 기준선 | api | | | | |
-| 기준선 | db | | | | |
+| 기준선 | api | 9.3초 | 9.4초 | 0 | 0 |
+| 기준선 | db | 2.1초 | 2.4초 | 0 | 0 |
 
