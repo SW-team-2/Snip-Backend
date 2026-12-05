@@ -50,6 +50,7 @@ kubectl -n snip-dev scale deploy/snip-api --replicas=1
 | `base/db.yaml` | CloudNativePG 클러스터 snip-pg (primary 1 + replica 2) + Service db |
 | `base/db-backup.yaml` | 매일 04:00 pg_dump → 백업 노드(sogang015)에 7일치 보관. 되살리기는 RUNBOOK |
 | `scale-out.sh` | 지금 이미지를 유지한 채 매니페스트 적용. DB 를 옮기기 전에는 DB 복제를 건너뜀 |
+| `split-rendered.py` | `scale-out.sh` 가 쓰는 도우미. NginxProxy 를 먼저 적용하도록 나누고, DB 를 옮기기 전이면 DB 리소스 · 통계 replica 주소를 뺀다 (테스트: `python -m pytest ops/k8s/app/`) |
 | `migrate-db.sh` | 단일 PostgreSQL → snip-pg 로 데이터 이전 (백업 · 행 수 비교 · Service 전환) |
 | `stage.sh` | 부하 테스트 단계 전환(개발 환경) · 측정 데이터 채우기 |
 
@@ -61,8 +62,8 @@ kubectl -n snip-dev scale deploy/snip-api --replicas=1
 bash ../gateway/install.sh                 # 한 번만
 # 2~3. Redis Sentinel · Write-behind 가 들어간 백엔드 이미지를 먼저 배포한다 (main/deploy 머지 → Jenkins)
 #      clicks.event_id 마이그레이션은 API 의 migrate 가 올린다
-./scale-out.sh dev                         # Gateway · API 4 · Redis · click-writer (DB 복제는 건너뜀)
-# 4. DB 복제
+./scale-out.sh dev                         # Gateway · API 4 · Redis · click-writer (DB 복제는 건너뜀, CloudNativePG 없어도 됨)
+# 4. DB 복제 (아직 적용하지 않음. 2026-12 측정은 ④까지)
 bash ../cnpg/install.sh                    # 한 번만
 ./make-secret.sh dev                       # snip-pg-app 생성
 ./migrate-db.sh dev                        # 다운타임 수 분. 매일 백업(CronJob)도 이때 생긴다
@@ -72,6 +73,13 @@ bash ../cnpg/install.sh                    # 한 번만
 ### 주의
 - **`kubectl apply -k overlays/<env>`를 그대로 쓰지 않습니다.** overlay 의 이미지 태그는 처음 값이라 옛 버전으로 롤아웃됩니다.
 - Gateway 로 넘어가는 순간(API Service 가 NodePort → ClusterIP) 호스트 포트를 잠깐 비웠다가 nginx 가 받습니다. 수 초 끊길 수 있습니다.
+  dev 에서는 약 1분 걸렸습니다 (API 롤아웃 포함). prod 는 사용자가 적은 시간에 팀에 알리고 적용합니다.
+- **NginxProxy 는 Gateway 보다 먼저 있어야 합니다.** Gateway 가 먼저 생기면 컨트롤러가 nginx 를 기본값(1개, 아무 노드, LoadBalancer)으로 만들고
+  NginxProxy 를 반영하지 않습니다. 입구 노드에 nginx 가 없으면 `externalTrafficPolicy: Local` 때문에 **외부 요청이 끊깁니다**.
+  `scale-out.sh` 는 NginxProxy 를 먼저 적용하고, 끝에 nginx 가 NginxProxy 와 다르면 경고합니다. 그때는
+  `kubectl -n nginx-gateway rollout restart deploy nginx-gateway` 로 컨트롤러를 다시 시작하면 맞춰집니다 (2026-12-05 dev 에서 이렇게 고침).
+- DB 를 옮기기 전에는 `scale-out.sh` 가 DB 리소스(`snip.io/part=db-cluster · db-service`)와 API 의 `DATABASE_READ_HOST` 를 **파일에서 빼고** 적용합니다.
+  그래서 CloudNativePG 를 설치하지 않아도 됩니다 (`kubectl apply -l` 로 거르던 때는 CRD 가 없으면 실패했습니다).
 - 단계별 성능 측정(부하 테스트)은 `./stage.sh lb|cache|full` 로 개발 환경의 기능을 켜고 끕니다. 절차: `loadtest/README.md` 5장.
   **기준선은 `scale-out.sh dev` 전에** 재야 합니다.
 - 장애 실험 환경(snip-chaos) overlay 가 `snip-api` Service 의 nodePort 를 패치하고 있다면 NginxProxy 의 nodePort 패치로 바꿔야 합니다 (overlays/dev 참고).

@@ -5,7 +5,9 @@
   1. 소비자 그룹 click-writers 로 새 이벤트를 최대 BATCH_SIZE 건, 최대 BLOCK_MS 기다려 읽는다.
   2. 한 번의 INSERT(여러 행) + 커밋. event_id 가 이미 있으면 건너뛴다.
   3. 커밋한 뒤에 XACK · XDEL. 커밋 전에 죽으면 이벤트가 pending 으로 남는다.
-  4. CLAIM_IDLE_MS 넘게 pending 인 이벤트는 살아 있는 writer 가 가져가 다시 처리한다 (XAUTOCLAIM).
+  4. 저장에 실패하면(DB 장애) 다음 차례에 자기 pending 부터 바로 다시 저장한다. 새 이벤트는 그동안
+     Stream 에 쌓여 기다린다. 죽은 writer 가 남긴 pending 은 CLAIM_IDLE_MS 가 지난 뒤
+     살아 있는 writer 가 가져가 다시 처리한다 (XAUTOCLAIM).
      → 최소 1회 저장. 중복은 event_id UNIQUE 가 막는다.
   5. 없는 링크를 가리키는 클릭(외래키 오류)은 그것만 버리고 나머지를 저장한다.
      앱은 링크를 지우지 않지만(삭제 표시만 함) 부하 테스트 seed.sql · 백업 복원은 링크 행을 지운다.
@@ -158,6 +160,9 @@ class Writer:
         self.stopping = False
         self._next_claim = 0.0
         self._next_stats = 0.0
+        # 자기 pending 을 먼저 다시 처리할지. 저장에 실패하면 켜진 채로 남는다.
+        # 시작할 때도 켠다: 같은 이름으로 다시 뜬 writer 가 전에 들고 있던 것을 바로 처리한다.
+        self._retry_own = True
 
     def step(self) -> None:
         """한 번 읽고 저장한다. 예외는 run() 이 받아 잠시 쉬었다 다시 한다."""
@@ -170,16 +175,42 @@ class Writer:
             )
             if claimed:
                 log.info("reclaimed %d pending click events", len(claimed))
+                self._retry_own = True  # 가져온 것은 이제 내 pending 이다
                 process(self.client, self.session_factory, claimed)
         if now >= self._next_stats:
             self._next_stats = now + STATS_EVERY_SECONDS
             update_stats(self.client)
 
+        if self._retry_own and self._process_own_pending():
+            return  # 남은 pending 은 다음 차례에 (새 이벤트는 그 뒤에 읽는다)
+
         resp = self.client.xreadgroup(
             GROUP, self.consumer, {STREAM: ">"}, count=BATCH_SIZE, block=BLOCK_MS
         )
         for _stream, entries in resp or []:
+            self._retry_own = True  # 저장에 실패하면 켜진 채로 남아 다음 차례에 다시 처리한다
             process(self.client, self.session_factory, entries)
+            self._retry_own = False
+
+    def _process_own_pending(self) -> bool:
+        """이 writer 가 읽고 아직 ACK 하지 않은 이벤트를 다시 저장한다. 처리할 것이 있었으면 True.
+
+        DB 장애로 저장에 실패한 묶음을 CLAIM_IDLE_MS(60초)까지 기다리지 않고 DB 가 돌아오는 대로
+        저장하기 위해서다. 실패하면 예외가 run() 으로 올라가고 1초 뒤 다시 시도한다.
+        """
+        resp = self.client.xreadgroup(GROUP, self.consumer, {STREAM: "0"}, count=BATCH_SIZE)
+        entries = [entry for _stream, items in resp or [] for entry in items]
+        # pending 인데 Stream 에서 지워진 이벤트는 내용이 없다. 저장할 것이 없으니 ACK 만 한다.
+        gone = [entry_id for entry_id, fields in entries if not fields]
+        if gone:
+            self.client.xack(STREAM, GROUP, *gone)
+        live = [(entry_id, fields) for entry_id, fields in entries if fields]
+        if not live:
+            self._retry_own = False
+            return False
+        log.info("retrying %d pending click events", len(live))
+        process(self.client, self.session_factory, live)
+        return True
 
     def run(self) -> None:
         ensure_group(self.client)

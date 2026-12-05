@@ -118,6 +118,65 @@ def test_db_failure_keeps_events_pending_then_another_writer_reclaims(
     assert redis.xpending(STREAM, GROUP)["pending"] == 0
 
 
+def test_failed_batch_is_retried_by_same_writer_without_waiting_for_claim(
+    redis, writer, db_session, url, monkeypatch
+):
+    # DB 가 1초 만에 돌아와도 CLAIM_IDLE_MS(60초)를 기다리면 클릭이 그만큼 늦게 저장된다
+    # (2026-12-06 dev 측정: 81초). 같은 writer 가 다음 차례에 바로 다시 저장한다.
+    ClickQueue(redis).enqueue(row(url.id))
+
+    def broken(db, rows):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(click_writer, "insert_clicks", broken)
+    with pytest.raises(RuntimeError):
+        writer.step()
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1
+
+    monkeypatch.undo()  # DB 복구. CLAIM_IDLE_MS 는 기본값(60초) 그대로
+    writer.step()
+
+    assert len(clicks(db_session)) == 1
+    assert redis.xpending(STREAM, GROUP)["pending"] == 0
+    assert redis.xlen(STREAM) == 0
+
+
+def test_retry_keeps_waiting_events_queued_until_pending_is_saved(
+    redis, writer, db_session, url, monkeypatch
+):
+    queue = ClickQueue(redis)
+    queue.enqueue(row(url.id))
+
+    def broken(db, rows):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(click_writer, "insert_clicks", broken)
+    with pytest.raises(RuntimeError):
+        writer.step()
+    queue.enqueue(row(url.id, referrer="naver.com"))  # 장애 중에 들어온 클릭은 큐에서 기다린다
+    with pytest.raises(RuntimeError):
+        writer.step()  # pending 만 다시 시도하고 새 이벤트는 읽지 않는다
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1
+
+    monkeypatch.undo()
+    writer.step()  # pending 저장
+    writer.step()  # 새 이벤트 저장
+
+    assert [c.referrer for c in clicks(db_session)] == ["instagram.com", "naver.com"]
+    assert redis.xlen(STREAM) == 0
+
+
+def test_pending_event_deleted_from_stream_is_acked_not_retried(redis, writer, db_session, url):
+    ClickQueue(redis).enqueue(row(url.id))
+    entry_id = redis.xreadgroup(GROUP, "w1", {STREAM: ">"}, count=10)[0][1][0][0]
+    redis.xdel(STREAM, entry_id)  # 내용 없이 pending 만 남은 상태
+
+    writer.step()
+
+    assert redis.xpending(STREAM, GROUP)["pending"] == 0
+    assert clicks(db_session) == []
+
+
 def test_invalid_event_is_dropped_without_blocking_others(redis, writer, db_session, url):
     redis.xadd(STREAM, {FIELD: "not-json"})
     ClickQueue(redis).enqueue(row(url.id))
