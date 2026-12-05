@@ -15,7 +15,7 @@ apiServer:
   certSANs:
     - 163.239.77.77
   extraArgs:
-    # Snip 이 쓰던 호스트 포트(3000, 5001~5004)를 NodePort 로 그대로 쓰기 위해 범위를 넓힌다.
+    # Snip 호스트 포트(3000, 8000 · 8080 · 8081 · 8888)를 NodePort 로 그대로 쓰기 위해 범위를 넓힌다.
     - name: service-node-port-range
       value: "3000-32767"
 ---

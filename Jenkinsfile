@@ -1,12 +1,12 @@
 // 브랜치별 배포 대상 (같은 팀 서버. runtime 으로 docker compose / 쿠버네티스를 고른다)
-//   deploy → 운영(prod): 포트 5001, ~/snip-backend,     compose 프로젝트 snip      (기존 DB 사용)
-//   main   → 개발(dev):  포트 5003, ~/snip-backend-dev, k8s namespace snip-dev   (별도 DB)
+//   deploy → 운영(prod): 포트 8000, ~/snip-backend,     compose 프로젝트 snip      (기존 DB 사용)
+//   main   → 개발(dev):  포트 8888, ~/snip-backend-dev, k8s namespace snip-dev   (별도 DB)
 //   runtime 'k8s' 는 ops/k8s/app 매니페스트가 클러스터에 적용되어 있어야 한다 (ops/k8s/README.md).
 //   demo/* → 시연(demo): Build · Test 까지만 실행 (Push · Deploy 없음). 일부러 실패시키는 시연용이며 main 에 머지하지 않는다.
 // Build · Test 가 실패하면 ci.log 를 Claude API 로 분석해 Discord 로 보고한다 (ci/README.md, #36)
 def TARGETS = [
-    'deploy': [name: 'prod', port: '5001', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'k8s'    ],
-    'main'  : [name: 'dev',  port: '5003', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev', runtime: 'k8s'],
+    'deploy': [name: 'prod', port: '8000', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'k8s'    ],
+    'main'  : [name: 'dev',  port: '8888', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev', runtime: 'k8s'],
 ]
 def DEMO_TARGET = [name: 'demo', port: '0', project: 'none', dir: 'none', envCredential: 'none', runtime: 'none']
 
@@ -177,6 +177,7 @@ ssh "$REMOTE" "chmod 755 ${DEPLOY_DIR}/deployctl.sh"
   echo "COMPOSE_PROJECT_NAME=${DEPLOY_PROJECT}"
   echo "DEPLOY_RUNTIME=${DEPLOY_RUNTIME}"
   echo "K8S_NAMESPACE=${K8S_NAMESPACE}"
+  echo "DEPLOY_ENV=${DEPLOY_ENV}"            # prod / dev. 트레이스의 환경 구분 (app/core/tracing.py)
 } | ssh "$REMOTE" "umask 077 && cat > ${DEPLOY_DIR}/.env"
 
 # 원격 스크립트는 stdin 으로 전달되므로, stdin 을 읽는 명령이 뒤쪽 스크립트를 삼키지 않도록

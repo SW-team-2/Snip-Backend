@@ -10,6 +10,8 @@
 | `seed.sql` | 테스트 데이터를 매번 같은 상태로 다시 채움 (`loadtest` 사용자의 링크·클릭만 다시 만듦) |
 | `snip.js` | k6 시나리오. 요청 묶음(`MIX`)을 정해진 강도(`TEST_TYPE`)로 실행 |
 | `run.sh` | Jenkins 서버에서 k6 를 Docker 이미지로 실행하고 결과를 `results/` 에 저장 |
+| `failover.py` | 장애 복구 측정: Pod 를 강제 삭제하고 RTO(복구 시간) · RPO(데이터 유실)를 잼 (7장) |
+| `test_failover.py` | `failover.py` 의 RTO · RPO 계산 테스트. CI 에서는 돌지 않으므로 스크립트를 고치면 `python -m pytest loadtest/` 로 직접 실행 |
 
 ---
 
@@ -54,15 +56,15 @@
 
 ## 2. 실행 절차
 
-**대상은 개발 환경(5003)입니다.** 운영(5001)에서 돌리면 테스트 데이터가 운영 DB 에 쌓입니다.
+**대상은 개발 환경(8888)입니다.** 운영(8000)에서 돌리면 테스트 데이터가 운영 DB 에 쌓입니다.
 
 ### 데이터 준비 (측정할 때마다 매번)
 
-Jenkins 서버의 이 레포 폴더에서 실행합니다. 팀 서버의 `ops/k8s/app/stage.sh` 가 지금 DB(단일 PostgreSQL 이든 복제 primary 든)에 넣고, 링크 캐시도 비웁니다.
+kubectl 이 되는 팀 서버(sogang004)의 이 레포 폴더에서 실행합니다. `ops/k8s/app/stage.sh` 가 지금 DB(단일 PostgreSQL 이든 복제 primary 든)에 넣고, 링크 캐시도 비웁니다.
 
 ```bash
-ssh <계정>@<팀서버IP> "~/Snip-Backend/ops/k8s/app/stage.sh seed 10000 500000 3" \
-  < loadtest/seed.sql
+cd ~/Snip-Backend
+./ops/k8s/app/stage.sh seed 10000 500000 3 < loadtest/seed.sql
 ```
 
 - 숫자는 순서대로 링크 수, 클릭 수, 쏠림(`skew`)입니다. 링크 수 · 쏠림은 k6 의 `LINKS`, `SKEW` 와 **같은 값**이어야 합니다.
@@ -72,7 +74,7 @@ ssh <계정>@<팀서버IP> "~/Snip-Backend/ops/k8s/app/stage.sh seed 10000 50000
 ### 부하테스트
 
 ```bash
-export BASE_URL=http://<팀서버IP>:5003
+export BASE_URL=http://<팀서버IP>:8888
 
 ./loadtest/run.sh smoke baseline                 # 먼저 정상 동작 확인
 ./loadtest/run.sh load baseline                  # 평소 트래픽 (mixed)
@@ -108,7 +110,7 @@ MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
 3. **한 번에 하나씩** 도입하고 측정합니다: 기준선 → +로드밸런서 → +캐시 → +Write-behind → +DB 복제 (5장)
 4. **아키텍처 외의 설정은 바꾸지 않습니다** (uvicorn 워커 수, DB 연결 풀 크기 등). 바꾸면 효과의 원인을 구분할 수 없습니다.
 5. **k6 버전을 고정**합니다. 처음 실행할 때 출력되는 버전으로 `K6_IMAGE=grafana/k6:<버전>` 을 지정하세요.
-6. 같은 테스트를 **3번 돌려 중간값**을 씁니다.
+6. 핵심 비교값인 `stress`(mixed)는 **3번 돌려 중간값**을 씁니다. 나머지(`load`, `MIX=read`, `MIX=write`)는 1번씩 재고, 단계 간 차이가 애매하면 그때 더 잽니다.
 
 ---
 
@@ -143,7 +145,7 @@ kubectl -n snip-dev exec "$(kubectl -n snip-dev get pod -l cnpg.io/instanceRole=
 
 | 단계 | 만드는 법 | 라벨 | 추가로 볼 것 |
 | --- | --- | --- | --- |
-| ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 | `baseline` | |
+| ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 (2026-12-05 측정 완료) | `baseline` | |
 | ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` | `lb` | Pod 별 요청 분배 |
 | ③ + 읽기 캐시 | `./stage.sh cache` | `cache` | 캐시 적중률 |
 | ④ + Write-behind | `./stage.sh full` | `writebehind` | 클릭 큐 길이 |
@@ -185,13 +187,55 @@ cd ~/Snip-Backend/ops/k8s/app
 
 | 단계 | 최대 RPS (stress, mixed) | 리다이렉트 p95 (load) | 통계 p95 (load) | 읽기 최대 RPS | 쓰기 최대 RPS | 에러율 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1차 측정 (2026-11-12, 문제 발견용) | 약 247 | 4.9ms | 24.1ms | 약 245 | 약 200 (교착으로 중단) | load 0% |
-| 기준선 (현재) | | | | | | |
+| 기준선 (2026-12-05, k8s) | 약 210 | 7ms | 36ms | 약 215 | 약 175 | 0% |
 | ② + 로드밸런서 · API 4 | | | | | | |
 | ③ + 읽기 캐시 | | | | | | |
 | ④ + Write-behind | | | | | | |
 | ⑤ + DB 복제 | | | | | | |
 
 - 최대 RPS: `stress` 가 중단된 시점의 초당 요청 수. 끝까지 통과하면 `MAX_RATE` 를 올려서 다시 측정합니다.
-- 1차 측정은 쓰기 과부하 뒤 서버가 회복하지 못하는 문제를 발견한 측정입니다. 원본 결과와 분석은 [`reports/2026-11-12-baseline/`](reports/2026-11-12-baseline/README.md) 에 있으며, 수정 후 기준선을 다시 측정합니다.
+- 기준선의 원본 결과와 해석은 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) 에 있습니다. stress(mixed)는 3회 중간값입니다.
 - `results/` 는 커밋하지 않습니다. 발표·비교에 쓸 결과만 `reports/<날짜>-<단계>/` 로 옮겨 커밋합니다.
+
+---
+
+## 7. 장애 복구 측정 (RTO · RPO)
+
+k6 는 "얼마나 빠른가"를 재고, `failover.py` 는 "**죽었을 때 얼마나 빨리 돌아오고, 무엇을 잃는가**"를 잽니다.
+kubectl · python3 만 쓰며(추가 설치 없음), **개발 환경(snip-dev)만** 대상으로 합니다.
+
+| 용어 | 뜻 | 이 스크립트가 재는 방법 |
+| --- | --- | --- |
+| RTO | 장애가 나서 다시 정상 응답할 때까지 걸린 시간 | Pod 삭제 시각 → 마지막 실패 뒤 첫 성공 시각 (읽기 · 쓰기 각각) |
+| RPO | 장애로 잃은 데이터 | 링크: `201` 응답을 받은 링크가 DB 에 모두 있는가 / 클릭: `302` 응답 수 − DB 에 저장된 클릭 수 |
+
+### 실행 (sogang004, kubectl 이 되는 서버)
+
+```bash
+cd ~/Snip-Backend && git pull
+python3 loadtest/failover.py --target api --label baseline   # API Pod 강제 삭제
+python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭제 (시작 전 자동 백업)
+```
+
+- 동작: 측정용 사용자 · 링크를 만들고 → 읽기(초당 5건) · 쓰기(초당 2건) 요청을 계속 보내며 → 20초 뒤 Pod 를 `--grace-period=0 --force` 로 삭제 →
+  새 Pod 가 뜨고 20초 동안 실패가 없으면 멈춤 → 결과를 `results/failover-<라벨>-<대상>-<시각>.md` (+ 요청 원본 `.tsv`) 로 저장 → 측정용 데이터 삭제.
+- 2초 안에 응답이 없으면 실패로 셉니다 (사용자는 기다려 주지 않습니다).
+- `--target redis` 는 Redis Sentinel 을 도입한 뒤에 씁니다. DB 복제(CloudNativePG)가 적용되면 `--target db` 는 자동으로 **현재 primary** 를 삭제합니다.
+- 주요 옵션: `--before`(삭제 전 정상 구간, 20초) · `--stable`(복구 판정 구간, 20초) · `--max-after`(최대 대기, 300초) · `--graceful`(정상 종료로 삭제) · `--keep`(측정 데이터 남김) · `--yes`(확인 생략).
+
+### 주의
+
+- **k6 측정과 동시에 돌리지 않습니다.** Pod 를 지우면 k6 결과가 망가집니다. k6 기준선을 모두 잰 뒤 따로 실행합니다.
+  (부하 중 장애를 보고 싶다면 sogang012 에서 `TEST_TYPE=load` 를 먼저 시작하고 실행하되, 그 k6 결과는 기준선 표에 넣지 않습니다.)
+- 기준선(API 1개 · DB 1개)에서는 Pod 가 다시 뜰 때까지 **서비스 전체가 멈추는 것이 정상**입니다. 그 시간이 기준선 RTO 입니다.
+  확장 후(API 여러 개 · DB 복제)에는 같은 명령으로 RTO 가 얼마나 줄었는지 비교합니다.
+- 기준선의 클릭은 리다이렉트 응답을 보낸 **직후** 백그라운드 작업으로 DB 에 저장됩니다. 그래서 API Pod 를 강제 삭제하면
+  응답은 나갔지만 저장 전이던 클릭 몇 건을 잃을 수 있고, 이것이 기준선의 클릭 RPO 입니다.
+  확장 후 클릭을 Redis 에 모았다가 저장(write-behind)하게 되면 Redis 장애 때 잃는 클릭 수도 함께 비교합니다.
+- 결과 표:
+
+| 단계 | 대상 | RTO 읽기 | RTO 쓰기 | 링크 유실 | 클릭 유실 |
+| --- | --- | --- | --- | --- | --- |
+| 기준선 | api | 9.3초 | 9.4초 | 0 | 0 |
+| 기준선 | db | 2.1초 | 2.4초 | 0 | 0 |
+

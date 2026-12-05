@@ -8,7 +8,7 @@
 | 컨테이너 런타임 | Docker와 같은 containerd 2.x (CRI 활성화, `SystemdCgroup = true`) |
 | CNI | Calico v3.33.1, Pod CIDR `10.244.0.0/16`, 인터페이스 `eth0` 고정 |
 | 스토리지 | local-path-provisioner v0.0.37 (기본 StorageClass) |
-| NodePort 범위 | `3000-32767`. 기존 호스트 포트 3000, 5001~5004를 그대로 쓰기 위함 |
+| NodePort 범위 | `3000-32767`. 호스트 포트 3000, 8000 · 8080 · 8081 · 8888 을 쓰기 위함 (학교망이 5001~5004 는 막는다) |
 
 ## 공용 서버에서 주의할 점
 - 이 서버에는 다른 팀의 Docker 컨테이너도 함께 돕니다. Docker는 containerd의 `moby` namespace를, 쿠버네티스는 `k8s.io` namespace를 써서 서로 분리됩니다.

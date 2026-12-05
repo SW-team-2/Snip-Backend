@@ -2,7 +2,7 @@
 # Jenkins 서버에서 k6 부하테스트를 실행한다. k6 는 설치하지 않고 공식 Docker 이미지로 돌린다.
 #
 # 사용법:
-#   BASE_URL=http://<팀서버IP>:5003 ./loadtest/run.sh <smoke|load|stress|soak> [라벨]
+#   BASE_URL=http://<팀서버IP>:8888 ./loadtest/run.sh <smoke|load|stress|soak> [라벨]
 #
 #   라벨: 결과 파일 이름에 붙일 이름 (예: baseline, lb, cache, replica). 기본 test
 #   그 밖의 환경변수(MIX, RATE, MAX_RATE, SOAK_DURATION, LINKS, SKEW)는 그대로 k6 에 전달된다.
@@ -18,7 +18,7 @@ set -euo pipefail
 
 TEST_TYPE="${1:-smoke}"
 LABEL="${2:-test}"
-: "${BASE_URL:?BASE_URL 을 지정하세요. 예: BASE_URL=http://<팀서버IP>:5003}"
+: "${BASE_URL:?BASE_URL 을 지정하세요. 예: BASE_URL=http://<팀서버IP>:8888}"
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$DIR/results"

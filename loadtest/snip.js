@@ -4,7 +4,7 @@
 // 아키텍처 확장(로드밸런서·캐시·DB 복제) 전후에 같은 스크립트·같은 데이터로 돌려서 비교한다.
 //
 // 환경변수 (k6 run -e 이름=값)
-//   BASE_URL  대상 백엔드 주소                       (기본 http://localhost:5003)
+//   BASE_URL  대상 백엔드 주소                       (기본 http://localhost:8888)
 //   TEST_TYPE smoke | load | stress | soak           (기본 smoke)
 //   MIX       mixed | read | write                   (기본 mixed)
 //   RATE      load·soak 테스트의 초당 요청 수         (기본 50)
@@ -16,7 +16,7 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
 
-const BASE_URL = (__ENV.BASE_URL || 'http://localhost:5003').replace(/\/$/, '');
+const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8888').replace(/\/$/, '');
 const TEST_TYPE = __ENV.TEST_TYPE || 'smoke';
 const MIX_NAME = __ENV.MIX || 'mixed';
 const SOAK_DURATION = __ENV.SOAK_DURATION || '30m';

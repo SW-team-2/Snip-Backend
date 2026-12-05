@@ -13,6 +13,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime
 from time import perf_counter
 
+from opentelemetry import trace
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -34,6 +35,8 @@ _RESERVED_ATTRS = frozenset(vars(logging.makeLogRecord({}))) | {
     "message",
     "asctime",
     "request_id",
+    "trace_id",
+    "span_id",
     "color_message",
 }
 
@@ -49,6 +52,12 @@ def _record_factory(*args, **kwargs) -> logging.LogRecord:
     """
     record = _base_record_factory(*args, **kwargs)
     record.request_id = request_id_var.get()
+    # 트레이스가 켜져 있고(app/core/tracing.py) 요청 처리 중이면 그 요청의 trace_id.
+    # Grafana 에서 로그 줄 → Tempo 트레이스로 바로 넘어가는 데 쓴다. 꺼져 있으면 붙지 않는다.
+    ctx = trace.get_current_span().get_span_context()
+    if ctx.is_valid:
+        record.trace_id = format(ctx.trace_id, "032x")
+        record.span_id = format(ctx.span_id, "016x")
     return record
 
 
@@ -63,6 +72,10 @@ class JsonFormatter(logging.Formatter):
         request_id = getattr(record, "request_id", None) or request_id_var.get()
         if request_id:
             entry["request_id"] = request_id
+        trace_id = getattr(record, "trace_id", None)
+        if trace_id:
+            entry["trace_id"] = trace_id
+            entry["span_id"] = record.span_id
         for key, value in vars(record).items():
             if key not in _RESERVED_ATTRS and not key.startswith("_"):
                 entry[key] = value
@@ -135,6 +148,8 @@ class RequestContextMiddleware:
 
         request_id = _incoming_request_id(scope) or uuid.uuid4().hex
         token = request_id_var.set(request_id)
+        # Tempo 에서 요청 ID 로도 트레이스를 찾게 한다 (트레이스가 꺼져 있으면 아무 일도 안 함).
+        trace.get_current_span().set_attribute("snip.request_id", request_id)
         started = perf_counter()
         finished: float | None = None
         status = 500  # 응답을 시작하기 전에 예외가 나면 그대로 500 으로 기록한다

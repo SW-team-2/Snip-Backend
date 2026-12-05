@@ -22,7 +22,7 @@ spec:
       # (순 방문자 집계, IP 별 요청 제한에 필요. 그래서 nginx 는 입구 노드에 있어야 한다)
       externalTrafficPolicy: Local
       nodePorts:
-        - port: 30080                      # overlays 에서 5001(prod) / 5003(dev) 로 덮어쓴다
+        - port: 30080                      # overlays 에서 8000(prod) / 8888(dev) 로 덮어쓴다
           listenerPort: 80
 ---
 apiVersion: gateway.networking.k8s.io/v1

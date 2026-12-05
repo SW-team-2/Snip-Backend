@@ -1,13 +1,14 @@
 # 운영 모니터링 스택
 
-운영(prod) API 의 메트릭·로그를 수집하고, 장애 조건에서 AI 분석 에이전트가 원인을 조사해 Discord 로 보고한다.
+운영(prod) API 의 메트릭·로그·트레이스를 수집하고, 장애 조건에서 AI 분석 에이전트가 원인을 조사해 Discord 로 보고한다.
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
-| `snip-prometheus` | snip-prod 의 API Pod 마다 `/metrics` 수집(15초, 쿠버네티스 API 경유, [수평 확장 후](#수평-확장-후-pod-마다-수집)), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-prometheus` | snip-prod · snip-dev 의 API Pod 마다 `/metrics` 수집(15초, 쿠버네티스 API 경유, [수평 확장 후](#수평-확장-후-pod-마다-수집)), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
 | `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
-| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 는 API 로 모든 노드의 Pod 로그) | 내부 `:12345` |
+| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 는 API 로 모든 노드의 Pod 로그). 앱 트레이스(OTLP)를 받아 Tempo 로 전달 | 내부 `:12345`, 트레이스 수신 `172.17.0.1:4318` (서버 안에서만) |
+| `snip-tempo` | 분산 트레이스 저장 (Tempo 3, 7일 보존) | 내부 `:3200` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
 | `snip-docker-proxy` | MCP 서버의 Docker 조회 전용 프록시 (쓰기 API 차단) | 내부 전용 네트워크 `:2375` |
@@ -15,9 +16,10 @@
 | `snip-ops-runner` | 롤백 실행 서버 (#30). Discord 승인 후 에이전트가 직접 호출하는 `rollback_deployment` 하나만 제공. Claude 는 접근 불가. [mcp/README.md](mcp/README.md#롤백-실행-서버-snip-ops-runner-30) | 내부 전용 네트워크 `:8000` |
 
 ```
-snip-api ──(host :5001)───▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
+snip-api ──(host :8000)───▶ snip-prometheus ──▶ snip-alertmanager ──▶ snip-ops-agent ──▶ Claude API
    │ 컨테이너 로그                    │                   │                │   └──▶ Discord 봇 (보고)
-   └──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker/k8s
+   ├──▶ snip-alloy ──▶ snip-loki      │                   │                └──▶ snip-ops-mcp ──▶ Loki · Prometheus · Docker/k8s
+   └─(트레이스 OTLP)─▶ snip-alloy ──▶ snip-tempo
                                       └──▶ snip-grafana   └─(에이전트 전달 실패 시)─▶ Discord webhook
          (모두 snip-monitoring 네트워크)
 ```
@@ -26,6 +28,69 @@ snip-api ──(host :5001)───▶ snip-prometheus ──▶ snip-alertmana
 - 장애 실험 환경(namespace `snip-chaos`)의 API 는 job `snip-chaos-api`(호스트 `:5005`, 라벨 `namespace="snip-chaos"`)로 따로 수집한다. 기존 운영 규칙(`job="snip-api"`)에는 섞이지 않는다. 실험용 규칙은 `namespace` 라벨이 경보에 남게 쓴다 (`sum by (namespace)` 등). ops-agent 는 `namespace` 가 `snip-prod` 가 아닌 경보에 **롤백 버튼을 붙이지 않는다** (라벨이 없으면 운영으로 본다).
 - prod 가 쿠버네티스(snip-prod)로 옮겨간 뒤에는 ops-mcp·ops-runner 가 k8s API 를 쓴다. 방화벽·권한·전환 스위치는 [ops/k8s/ops-access/README.md](../k8s/ops-access/README.md).
 - 데이터소스와 대시보드는 **파일이 원본**이다 (`grafana/provisioning`, `grafana/dashboards`). UI 에서 고친 대시보드는 JSON 으로 내보내 커밋한다.
+
+## 분산 트레이스 (Tempo)
+
+요청 하나가 API · DB 쿼리 · Claude API 호출에서 각각 얼마나 걸렸는지 본다.
+
+```
+snip-api Pod ──OTLP/HTTP──▶ 172.17.0.1:4318 (snip-alloy) ──OTLP/gRPC──▶ snip-tempo:4317 ◀── Grafana
+```
+
+- **앱**: `OTEL_EXPORTER_OTLP_ENDPOINT` 가 있을 때만 켜진다 (`app/core/tracing.py`). FastAPI 요청, SQLAlchemy 쿼리, anthropic SDK 호출이 span 이 된다. `/healthz`, `/metrics` 는 남기지 않는다. 트레이스는 들어온 요청에서만 시작하므로, 요청 밖의 쿼리(readinessProbe 의 DB 확인 등)는 남지 않는다.
+- **방문자 IP 는 남기지 않는다**: span 의 접속 주소 속성(`net.peer.ip`, `client.address` 등)은 앱에서 내보내기 전에 지운다.
+- **요청 ID · 로그 연결**: 서버 span 에 `snip.request_id`(응답 헤더 `X-Request-Id` 값)가 붙고, 요청 중에 남긴 로그 JSON 에는 `trace_id` 가 붙는다.
+- **Alloy 수신 포트**는 Docker 브리지 주소(`docker0`, 기본 `172.17.0.1`)에만 연다. 같은 서버의 Pod 는 닿고, 서버 밖(학교망)에서는 닿지 않는다. 주소를 바꾸려면 `.env` 에 `OTLP_BIND_ADDR=...`.
+
+### 켜기 (팀 서버, 최초 1회)
+
+```bash
+# 1) 레포의 ops/monitoring 을 서버로 복사 (로컬에서. 아래 "팀 서버 적용" 3) 과 같은 명령)
+rsync -av --exclude secrets --exclude .env --exclude agent.env ops/monitoring/ <계정>@<팀서버>:~/snip-monitoring/
+
+# 2) Tempo 기동, Alloy · Grafana 다시 만들기 (설정 · 포트 반영)
+cd ~/snip-monitoring
+docker compose up -d tempo
+docker compose up -d --force-recreate alloy grafana
+docker compose ps tempo alloy grafana          # 모두 Up
+
+# 3) Pod 에서 Alloy 에 닿는지 확인 (HTTP 응답 코드가 나오면 됨. 시간 초과면 아래 "안 될 때")
+kubectl -n snip-prod exec deploy/snip-api -c snip-api -- python -c \
+  "import urllib.request as u; print(u.urlopen(u.Request('http://172.17.0.1:4318/v1/traces', data=b'{}', headers={'Content-Type': 'application/json'}), timeout=5).status)"
+```
+
+4) Jenkins Credentials 의 `.env`(`snip-backend-env`, `snip-backend-env-dev`)에 한 줄 추가하고 백엔드를 다시 배포한다. Jenkins 가 `DEPLOY_ENV`(prod / dev)를 함께 넣어 환경이 구분된다.
+
+```
+OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
+```
+
+끄려면 그 줄을 지우고 다시 배포한다. 앱은 수집 서버가 죽어도 요청을 기다리지 않는다 (별도 스레드가 모아 보내고, 넘치면 버린다).
+
+### Grafana 에서 보기
+
+**대시보드 Snip / Snip API (운영)**에서 **경로별 응답 시간 (p50 / p95)** 바로 아래 **트레이스 (Tempo, 운영)** 구역. 지표로 언제 · 어느 API 가 느린지 보고, 바로 아래에서 그 요청의 원인 구간을 연다:
+
+| 패널 | 내용 |
+| --- | --- |
+| 느린 요청 (100ms 초과) | 운영 API 요청 중 100ms 를 넘긴 것 (최근 20건) |
+| 서버 오류 (5xx) | 운영 API 요청 중 5xx 로 끝난 것 (최근 20건) |
+| 최근 요청 | 운영 API 의 최근 요청 20건. 트레이스가 잘 쌓이고 있는지 여기서 본다 |
+| 요청 ID 로 찾기 | **맨 아래 접힌 구역**(사용자 문의 대응). 펼친 뒤 맨 위 **요청 ID** 칸에 `X-Request-Id`(로그의 `request_id`) 값을 넣으면 그 요청 |
+| 선택한 트레이스 | 위 표에서 **Trace ID 를 누르면** 그 요청이 API · DB · Claude API 에서 쓴 시간을 막대(워터폴)로. 맨 위 **Trace ID** 칸에 직접 넣어도 된다 |
+
+- **Explore → 데이터소스 Tempo → Search**: Service Name `snip-api`, 환경은 `deployment.environment.name`, 느린 요청은 Duration 으로 거른다. TraceQL 예: `{ resource.deployment.environment.name = "prod" && duration > 100ms }`
+- **요청 ID 로 찾기**: `{ span.snip.request_id = "<X-Request-Id 값>" }`
+- **로그 → 트레이스**: Explore → Loki 에서 snip-api 로그 줄을 펼치면 `TraceID` 옆 **Tempo 에서 보기** 링크
+- **트레이스 → 로그**: 트레이스의 span 에서 **Logs for this span** (같은 `trace_id` 의 snip-api 로그)
+
+### 안 될 때
+
+| 증상 | 확인 |
+| --- | --- |
+| 3) 이 시간 초과 | `docker compose port alloy 4318` 이 `172.17.0.1:4318` 인지, `ip -4 addr show docker0` 주소가 172.17.0.1 인지 |
+| 트레이스가 없다 | API 로그에 `트레이스 수집 켜짐` 이 있는지 (`kubectl -n snip-prod logs deploy/snip-api -c snip-api \| grep 트레이스`), `docker logs snip-alloy` 에 export 오류가 있는지 |
+| Grafana 에 Tempo 가 없다 | `grafana` 를 `--force-recreate` 로 다시 만들었는지 (데이터소스는 시작할 때 읽는다) |
 
 ## 알림 규칙 (`prometheus/rules/snip-api.yml`)
 
@@ -235,7 +300,7 @@ docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertma
 - 장애 시나리오 시연과 운영 문서 (#31)
 
 ## 수평 확장 후: Pod 마다 수집
-API Pod 가 여러 노드에 흩어지면 NodePort(5001) 한 곳으로는 지표가 섞이고, `/var/log/pods`에는 팀 서버 노드 Pod 로그만 있습니다.
+API Pod 가 여러 노드에 흩어지면 NodePort(8000) 한 곳으로는 지표가 섞이고, `/var/log/pods`에는 팀 서버 노드 Pod 로그만 있습니다.
 그래서 Prometheus 와 Alloy 가 **쿠버네티스 API 서버를 거쳐** Pod 마다 수집합니다. Loki·Pod 포트를 다른 서버에 열지 않습니다.
 
 | 대상 | 방법 | 라벨 |

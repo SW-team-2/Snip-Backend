@@ -2,8 +2,8 @@
 
 ```
 base/                 db(StatefulSet+PVC), api(Deployment, initContainer 로 alembic), redis(리다이렉트 캐시), web(Deployment), Service
-overlays/dev/         namespace snip-dev,  NodePort 5003/5004
-overlays/prod/        namespace snip-prod, NodePort 5001/5002, api 복제본 4
+overlays/dev/         namespace snip-dev,  호스트 포트 8888(API, Gateway)/8081(웹), api 복제본 4
+overlays/prod/        namespace snip-prod, 호스트 포트 8000(API, Gateway)/8080(웹), api 복제본 4
 scale-out.sh          매니페스트 변경(Redis, 복제본 수, Pod 분산)을 지금 이미지 그대로 적용
 cutover.sh            docker → k8s 전환 (기존 컨테이너 정지, DB 최종 복사, 호스트 포트 적용)
 make-secret.sh        서버 .env → Secret snip-env   (비밀값은 Git 에 두지 않는다)
@@ -15,8 +15,8 @@ make-pull-secret.sh   서버 docker login → imagePullSecret dockerhub (hjkim18
 ```bash
 ./make-secret.sh dev                 # ~/snip-backend-dev/.env
 ./make-pull-secret.sh snip-dev
-kubectl kustomize overlays/dev | sed 's/nodePort: 5003/nodePort: 15003/; s/nodePort: 5004/nodePort: 15004/' | kubectl apply -f -
-# ... 15003/15004 로 테스트 ...
+kubectl kustomize overlays/dev | sed 's/nodePort: 8888/nodePort: 18888/; s/nodePort: 8081/nodePort: 18081/' | kubectl apply -f -
+# ... 18888/18081 로 테스트 ...
 ./cutover.sh dev                     # Jenkinsfile 의 dev runtime 이 k8s 인 커밋이 main 에 머지된 뒤
 ```
 
@@ -44,7 +44,7 @@ kubectl -n snip-dev scale deploy/snip-api --replicas=1
 
 | 파일 | 내용 |
 | --- | --- |
-| `base/gateway.yaml` | Gateway · HTTPRoute · NginxProxy. 호스트 포트(5001/5003)는 nginx 가 받고, API Pod 들에 나눠 보낸다 |
+| `base/gateway.yaml` | Gateway · HTTPRoute · NginxProxy. 호스트 포트(8000/8888)는 nginx 가 받고, API Pod 들에 나눠 보낸다 |
 | `base/redis.yaml` | Redis StatefulSet 3개(redis + sentinel). 캐시 · 클릭 큐 |
 | `base/click-writer.yaml` | 클릭 큐를 묶어서 DB 에 저장하는 작업자 (API 와 같은 이미지) |
 | `base/db.yaml` | CloudNativePG 클러스터 snip-pg (primary 1 + replica 2) + Service db |

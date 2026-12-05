@@ -8,7 +8,7 @@
 #   기대 결과: 분석 action=observe(또는 none). 원인에 요청 수 · db_pool 지표가 인용된다.
 #
 # 공용 서버의 CPU 를 크게 쓴다. 다른 팀에 미리 알리고, 보고가 오면 바로 부하를 멈춘다.
-# 1차 측정(loadtest/README.md)에서 리다이렉트 한계는 초당 약 250건이었다. 알림이 안 울리면 LOAD_RATE 를 올린다.
+# 기준선 측정(loadtest/reports/2026-12-05-baseline/)에서 리다이렉트 한계는 초당 약 210건이었다. 알림이 안 울리면 LOAD_RATE 를 올린다.
 set -euo pipefail
 # 지연 알림은 5분 동안 이어져야 울리므로 기본 대기 시간을 늘린다 (lib.sh 보다 먼저 정해야 적용된다)
 ALERT_TIMEOUT="${ALERT_TIMEOUT:-660}"
@@ -72,7 +72,7 @@ main() {
   trap 'exit 130' INT TERM
 
   link_create
-  # 호스트 네트워크로 API_URL(localhost:5001)에 그대로 요청한다. 결과 요약은 k6 컨테이너 로그에 남는다.
+  # 호스트 네트워크로 API_URL(localhost:8000)에 그대로 요청한다. 결과 요약은 k6 컨테이너 로그에 남는다.
   # (-d 로 띄우면 표준 입력이 전달되지 않으므로 스크립트는 파일로 마운트한다)
   local script="${EVENTS%.events.tsv}.k6.js"
   k6_script >"$script"

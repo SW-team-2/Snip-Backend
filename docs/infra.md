@@ -21,7 +21,7 @@
 위 그림이 목표 구조이고, 그대로 구현했다: 로드 밸런서 = Gateway(nginx), 웹 서버 = API Pod 4개, 캐시 = Redis 3대(Sentinel), 데이터베이스 = PostgreSQL 3대(복제).
 그림에 없는 것이 두 가지 더 있다. 클릭을 Redis 에 모았다가 묶어 저장하는 **click-writer**(Write-behind), 그리고 통계만 replica 에서 읽는 **읽기 분리**다. 실제 배치는 아래 표와 그림.
 
-추가 IP 를 받을 수 없으므로 입구는 기존 주소 **`163.239.77.77:5001`(sogang004)** 하나다.
+추가 IP 를 받을 수 없으므로 입구는 기존 주소 **`163.239.77.77:8000`(sogang004)** 하나다.
 
 | 서버 | 역할 | 올라가는 것 |
 | --- | --- | --- |
@@ -35,7 +35,7 @@
 click-writer(2개) · 프론트(1개)는 노드를 정하지 않고 워커에 고르게 퍼진다.
 
 ```
-사용자 ─▶ 163.239.77.77:5001 (sogang004)          프론트는 :5002 로 따로 (Gateway 를 거치지 않음)
+사용자 ─▶ 163.239.77.77:8000 (sogang004)          프론트는 :8080 으로 따로 (Gateway 를 거치지 않음)
             │  NodePort, externalTrafficPolicy: Local (방문자 IP 유지)
             ▼
         [Gateway: nginx] ── L7 로드 밸런싱 ──┬──────────┬──────────┬──────────┐
@@ -78,17 +78,17 @@ Gateway 하나를 같이 쓰면 nginx 가 절반으로 줄지만, 개발 설정�
 
 ## 2. 로드 밸런서 적용
 **구성:** NGINX Gateway Fabric 을 설치하고 환경(namespace)마다 Gateway 를 하나씩 둔다. HTTPRoute 가 모든 경로를 `snip-api` 로 보낸다.
-프론트(`snip-web`)는 Gateway 를 거치지 않고 지금처럼 NodePort(5002/5004)로 받는다. Pod 가 1개라 나눌 대상이 없고, 바꾸면 프론트 주소 · CORS 설정까지 손대야 하기 때문이다.
+프론트(`snip-web`)는 Gateway 를 거치지 않고 지금처럼 NodePort(8080/8081)로 받는다. Pod 가 1개라 나눌 대상이 없고, 바꾸면 프론트 주소 · CORS 설정까지 손대야 하기 때문이다.
 
 | 항목 | 결정 | 이유 |
 | --- | --- | --- |
 | 분산 방식 | nginx 가 API Pod 엔드포인트로 직접 분산 (round robin) | kube-proxy(L4) 와 달리 요청 단위로 고르게 나뉘고, 응답 실패 Pod 를 빼고 보낸다 |
-| 입구 | Gateway Service 를 NodePort 5001/5003 으로 열고 `externalTrafficPolicy: Local` | 방문자 IP 를 유지해야 순 방문자 집계와 IP 별 요청 제한이 맞다. Local 이므로 nginx Pod 는 sogang004 에 둔다(`snip.io/ingress`) |
+| 입구 | Gateway Service 를 NodePort 8000/8888 로 열고 `externalTrafficPolicy: Local` | 방문자 IP 를 유지해야 순 방문자 집계와 IP 별 요청 제한이 맞다. Local 이므로 nginx Pod 는 sogang004 에 둔다(`snip.io/ingress`) |
 | 방문자 IP 전달 | nginx 가 `X-Forwarded-For` 를 붙이고, API 는 `FORWARDED_ALLOW_IPS=10.244.0.0/16`(Pod 대역) | 이 값이 없으면 모든 방문자가 nginx IP 하나로 보인다 |
 | IP 별 요청 제한 | 앱에서 처리 (#75, 기본 꺼짐) | 실험에서 적용 전후를 비교하기로 했으므로 Gateway 에 두지 않는다. **한계:** 상태를 Pod 메모리에 두므로 API 4개면 Pod 마다 따로 센다(한도가 사실상 최대 4배, 404 대입 탐지도 나뉨). 켜려면 상태를 Redis 로 옮기는 후속 작업이 필요하다 |
 
 - [x] NGINX Gateway Fabric 설치 스크립트, Gateway · HTTPRoute · NginxProxy 작성 (`ops/k8s/gateway/`, `base/gateway.yaml`)
-- [x] 기존 NodePort(5001/5003)를 Gateway 로 넘기기 (API Service 는 ClusterIP 로)
+- [x] 기존 NodePort(8000/8888)를 Gateway 로 넘기기 (API Service 는 ClusterIP 로)
 - [ ] **서버 적용** 후 확인: 방문자 IP 가 API 로그에 그대로 찍히는지(`X-Forwarded-For`), Pod 별 요청 분포 (Grafana: `sum by (pod) (rate(snip_http_requests_total[1m]))`)
 
 ## 3. DB 복제 적용
@@ -167,18 +167,18 @@ Gateway 하나를 같이 쓰면 nginx 가 절반으로 줄지만, 개발 설정�
 - [ ] **서버 적용** 후 확인: Sentinel failover(master Pod 삭제), 캐시 적중률 (`snip_redirect_cache_total{result}`)
 
 ## 5. 인프라 확장 전후 성능 비교
-모든 측정은 **sogang012 에서 k6**, 대상은 개발 환경(5003), `loadtest/README.md` 의 같은 데이터 · 시나리오 · 합격 기준을 쓴다. 한 단계씩 더하며 재서 **무엇이 얼마나 효과가 있었는지** 나눠 본다.
+모든 측정은 **sogang012 에서 k6**, 대상은 개발 환경(8888), `loadtest/README.md` 의 같은 데이터 · 시나리오 · 합격 기준을 쓴다. 한 단계씩 더하며 재서 **무엇이 얼마나 효과가 있었는지** 나눠 본다.
 
 | 단계 | 구성 | 만드는 법 | 보는 것 |
 | --- | --- | --- | --- |
-| ① 기준선 | 지금 그대로 (API 1, DB 1) | **`scale-out.sh dev` 전에** 측정 | |
+| ① 기준선 | 지금 그대로 (API 1, DB 1) | **`scale-out.sh dev` 전에** 측정 (2026-12-05 완료) | mixed 한계 약 210 RPS, RTO API 9.4초 · DB 2.4초 ([결과](../loadtest/reports/2026-12-05-baseline/README.md)) |
 | ② 로드 밸런서 + 수평 확장 | Gateway, API 4 (워커 4대) | `scale-out.sh dev` → `stage.sh lb` | API 처리 능력, Pod 별 분배 |
 | ③ + 읽기 캐시 | Redis Sentinel, cache-aside | `stage.sh cache` | 리다이렉트 조회 제거 효과, 적중률 |
 | ④ + Write-behind | 클릭 묶음 저장 | `stage.sh full` | 쓰기 병목 해소 효과, 큐 길이 |
 | ⑤ + DB 복제 | CloudNativePG, 통계 → replica | `migrate-db.sh dev` → `stage.sh full` | 통계 지연, **failover 시간(RTO) · 유실(RPO)** |
 
 - `ops/k8s/app/stage.sh` 는 API 의 환경변수(`REDIS_SENTINELS`, `CLICK_WRITE_MODE`)로 기능을 켜고 끈다. `stage.sh seed` 는 측정 데이터를 다시 채우고 링크 캐시를 비운다.
-- 각 단계에서 `load`(초당 120, 10분)와 `stress`(한계 처리량)를 **3번씩 돌려 중간값**을 쓴다.
+- 각 단계에서 `load`(초당 120, 10분)와 `stress`(한계 처리량)를 잰다. 핵심 비교값인 `stress`(mixed)는 **3번 돌려 중간값**, 나머지는 1번씩 잰다.
 - k6 결과와 함께 DB 연결 · 캐시 적중률 · Stream 미처리 건수를 기록해 병목이 어디로 옮겨 갔는지 남긴다 (Prometheus job `snip-api-dev` 등). Pod 별 CPU 는 metrics-server 가 없어 아직 서버별 `top` 으로 본다.
 
 - [x] 단계 전환 스크립트, 개발 환경 지표 수집, 측정 절차 (`loadtest/README.md` 5장)

@@ -83,7 +83,7 @@ cd ~/snip-scenarios && ./s3-load.sh                 # 초당 300건
 LOAD_RATE=400 ./s3-load.sh                          # 알림이 안 울리면 올린다
 ```
 
-1. 시나리오 링크로 k6(`grafana/k6:2.3.0`) 리다이렉트 부하를 보낸다. 1차 측정(`loadtest/README.md`)에서 리다이렉트 한계가 초당 약 250건이라, 300건이면 요청이 동시 처리 제한(DB 연결 15개)에서 줄을 서며 느려진다.
+1. 시나리오 링크로 k6(`grafana/k6:2.3.0`) 리다이렉트 부하를 보낸다. 기준선 측정(`loadtest/reports/2026-12-05-baseline/`)에서 리다이렉트 한계가 초당 약 210건이라, 300건이면 요청이 동시 처리 제한(DB 연결 15개)에서 줄을 서며 느려진다.
 2. `SnipRedirectLatencyHigh`(p95 > 300ms 가 **5분** 지속) → AI 분석 → Discord 보고를 기다리고, 보고가 오면 바로 부하를 멈춘다.
 3. 응답이 다시 빨라진 것을 확인하고 정리한다. 부하로 쌓인 클릭(수만 건)도 지운다.
 
@@ -117,7 +117,7 @@ Discord 보고 화면(분석 · 승인 · 스레드)은 캡처해 같은 폴더�
 | 변수 | 기본값 | 내용 |
 | --- | --- | --- |
 | `DEPLOY_DIR` | `~/snip-backend` | 운영 배포 폴더 |
-| `API_URL` | `http://localhost:5001` | 운영 API |
+| `API_URL` | `http://localhost:8000` | 운영 API |
 | `RESULTS_DIR` | `~/snip-scenario-results` | 결과 폴더 |
 | `TRAFFIC_RPS` | `2` | 시나리오 1 · 2 의 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |
 | `BASELINE_SECONDS` | `60` | 장애 전 정상 트래픽 시간 |

@@ -1,6 +1,6 @@
 # 배포 시 Jenkins 가 .env 에 아래 값을 넣어 환경(브랜치)별로 분리한다.
 #   COMPOSE_PROJECT_NAME: deploy 브랜치(운영) → snip,  main 브랜치(개발) → snip-dev
-#   APP_PORT:             deploy 브랜치(운영) → 5001,  main 브랜치(개발) → 5003
+#   APP_PORT:             deploy 브랜치(운영) → 8000,  main 브랜치(개발) → 8888
 #   APP_IMAGE:            Docker Hub 이미지:태그
 # 프로젝트 이름이 다르면 컨테이너·네트워크·DB 볼륨이 모두 따로 생긴다.
 
