@@ -51,7 +51,7 @@ app.add_middleware(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
-    allow_methods=["GET", "POST", "DELETE"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
     # X-User-Id 는 표준 헤더가 아니라 브라우저가 preflight 로 허용 여부를 먼저 묻는다.
     allow_headers=["X-User-Id", "Content-Type"],
     # 브라우저 JS 가 응답의 요청 ID 를 읽어 문의·버그 리포트에 첨부할 수 있게 한다.

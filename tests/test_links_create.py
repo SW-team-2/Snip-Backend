@@ -38,6 +38,7 @@ def test_create_with_auto_code_201(post, db_session, user):
     assert set(data) == {
         "id",
         "code",
+        "name",
         "shortUrl",
         "originalUrl",
         "createdAt",
@@ -52,6 +53,7 @@ def test_create_with_auto_code_201(post, db_session, user):
     assert data["expiresAt"] is None
     assert data["status"] == "active"
     assert data["totalClicks"] == 0
+    assert data["name"] is None
 
     saved = db_session.get(Url, data["id"])
     assert saved.user_id == user.id
@@ -64,6 +66,24 @@ def test_create_with_custom_code_201(post):
     assert res.status_code == 201
     assert res.json()["data"]["code"] == "sogang"
     assert res.json()["data"]["shortUrl"].endswith("/sogang")
+
+
+def test_name_is_stored_and_returned(post, db_session):
+    res = post({"originalUrl": URL, "name": "  인스타 프로필 링크 "})
+
+    assert res.status_code == 201
+    data = res.json()["data"]
+    assert data["name"] == "인스타 프로필 링크"
+    assert db_session.get(Url, data["id"]).name == "인스타 프로필 링크"
+
+
+@pytest.mark.parametrize("name", [None, "", "   "])
+def test_empty_name_is_saved_as_null(post, db_session, name):
+    res = post({"originalUrl": URL, "name": name})
+
+    assert res.status_code == 201
+    assert res.json()["data"]["name"] is None
+    assert db_session.get(Url, res.json()["data"]["id"]).name is None
 
 
 def test_expires_at_is_stored_and_returned_in_utc(post, db_session):
@@ -213,6 +233,7 @@ def test_user_check_comes_before_body_validation(post):
         ({"originalUrl": URL, "customCode": "ab"}, 400, "INVALID_CODE_FORMAT"),
         ({"originalUrl": URL, "customCode": "docs"}, 409, "CODE_ALREADY_EXISTS"),
         ({"originalUrl": URL, "expiresAt": "2020-01-01T00:00:00Z"}, 422, "VALIDATION_ERROR"),
+        ({"originalUrl": URL, "name": "가" * 51}, 422, "VALIDATION_ERROR"),
         ({}, 422, "VALIDATION_ERROR"),
     ],
 )

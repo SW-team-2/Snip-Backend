@@ -102,7 +102,7 @@ def _name_has_outer_space(case) -> bool:
         ("TRACE", "/abc123", {"GET", "HEAD"}),
         # GET · POST 가 다른 함수인 경로: 두 메서드 모두 알린다
         ("PATCH", "/api/links", {"GET", "POST"}),
-        ("PUT", "/api/links/1", {"DELETE"}),
+        ("PUT", "/api/links/1", {"PATCH", "DELETE"}),
     ],
 )
 def test_405_has_allow_header(client, method, path, allowed):
