@@ -8,7 +8,7 @@
 #   기대 결과: 분석 action=observe(또는 none). 원인에 요청 수 · db_pool 지표가 인용된다.
 #
 # 공용 서버의 CPU 를 크게 쓴다. 다른 팀에 미리 알리고, 보고가 오면 바로 부하를 멈춘다.
-# 1차 측정(loadtest/README.md)에서 리다이렉트 한계는 초당 약 250건이었다. 알림이 안 울리면 LOAD_RATE 를 올린다.
+# 기준선 측정(loadtest/reports/2026-12-05-baseline/)에서 리다이렉트 한계는 초당 약 210건이었다. 알림이 안 울리면 LOAD_RATE 를 올린다.
 set -euo pipefail
 # 지연 알림은 5분 동안 이어져야 울리므로 기본 대기 시간을 늘린다 (lib.sh 보다 먼저 정해야 적용된다)
 ALERT_TIMEOUT="${ALERT_TIMEOUT:-660}"
