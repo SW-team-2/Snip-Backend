@@ -6,7 +6,8 @@
 # 수집 대상은 운영 컨테이너 snip-api, snip-db 뿐이다. 팀 서버는 다른 팀 컨테이너가 함께 도는
 # 공용 서버이므로 대상을 넓힐 때는 이름으로 명시한다.
 # Grafana(3000) 외에는 호스트 포트를 열지 않는다. 컨테이너끼리는 snip-monitoring 네트워크로 통신한다.
-# 예외: Alloy 의 트레이스 수신(4318)은 쿠버네티스 Pod 가 보내야 하므로 Docker 브리지 주소에만 연다.
+# 예외: Alloy 의 트레이스 수신(4318)은 쿠버네티스 Pod 가 보내야 하므로 연다. 기본은 Docker 브리지 주소에만,
+# 워커 노드가 있으면 모든 주소(OTLP_BIND_ADDR=0.0.0.0)에 열고 otlp-firewall.sh 로 노드 IP 만 들인다.
 
 name: snip-monitoring
 
@@ -86,8 +87,9 @@ services:
       - --server.http.listen-addr=0.0.0.0:12345
       - --storage.path=/var/lib/alloy/data
       - /etc/alloy/config.alloy
-    # 앱 트레이스(OTLP/HTTP) 수신. 서버 밖에서 닿지 않도록 Docker 브리지 주소(docker0)에만 연다.
-    # Pod 는 OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318 로 보낸다 (README 의 "분산 트레이스").
+    # 앱 트레이스(OTLP/HTTP) 수신. 기본은 Docker 브리지 주소(docker0)에만 연다 → 같은 서버의 Pod 만 닿는다.
+    # 워커 노드의 Pod 도 보내려면 .env 에 OTLP_BIND_ADDR=0.0.0.0 을 넣고, 먼저 otlp-firewall.sh 로
+    # 학교망에서 오는 4318 을 막는다 (Docker 가 연 포트는 ufw 를 거치지 않는다). README 의 "분산 트레이스".
     ports:
       - "${OTLP_BIND_ADDR:-172.17.0.1}:4318:4318"
     volumes:
