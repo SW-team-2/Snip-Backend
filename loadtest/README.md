@@ -247,3 +247,49 @@ python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭
 | ④ writebehind | redis | 0초 | 0초 | 0 | 0 |
 | ④ writebehind | db | **0초 (리다이렉트 실패 0)** | 1.4초 | 0 | 0 (81초 늦게 저장 2건) |
 
+
+---
+
+## 8. 추가 실험: API 병목을 없애면 (uvicorn worker 2개)
+
+② ~ ④의 한계는 **API Pod 마다 uvicorn 프로세스 1개의 CPU**였습니다 (③ · ④ 서버 지표). 그래서 DB 부담을 줄이는 ④ Write-behind 의 효과가
+처리량에는 +14% 로만 나타났습니다. 이 실험은 Pod 마다 프로세스를 2개 띄워 API 의 한계를 올린 뒤, **③과 ④를 다시 비교**합니다.
+병목이 DB 로 옮겨 가면 ④의 효과가 처리량에서 더 크게 보일 것으로 예상합니다.
+
+- 본 측정(6장 표)과 **조건이 다르므로** 결과는 이 장의 표에만 적습니다. 라벨은 `cache-w2`, `writebehind-w2`.
+- 바뀌는 것은 CPU 를 쓰는 프로세스 수뿐입니다. worker 마다 DB 연결 풀이 생기므로 `stage.sh workers` 가 풀을 줄여
+  **Pod 당 연결(= 동시 처리 요청) 수를 약 15 로 유지**합니다 (worker 2개 × 7 = 14).
+- `DB_POOL_SIZE` · `DB_MAX_OVERFLOW` 를 읽는 백엔드 이미지가 dev 에 배포된 뒤에 합니다. 그 전 이미지는 이 값을 무시해 worker 마다 15개를 엽니다.
+
+### 준비 (sogang004)
+
+```bash
+# 워커 노드의 CPU 수: 2 이상이어야 worker 2개가 실제로 나란히 돈다
+kubectl get nodes -o custom-columns=NAME:.metadata.name,CPU:.status.capacity.cpu
+# DB 연결 한도: API 4 × 14 + click-writer 2 × 15 = 최대 86 보다 커야 한다
+kubectl -n snip-dev exec snip-db-0 -c snip-db -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "show max_connections"'
+```
+
+### 순서
+
+```bash
+cd ~/Snip-Backend/ops/k8s/app
+./stage.sh cache && ./stage.sh workers 2     # ③ + worker 2개. status 의 마지막 줄: worker 2개 × DB 연결 7 = 14
+# 측정마다 seed → sogang012 에서 ./loadtest/run.sh stress cache-w2        (mixed 3회, 1회차는 monitor 로그와 함께)
+./stage.sh full                              # ④ + worker 2개 (workers 설정은 그대로 남는다)
+# 측정마다 seed → sogang012 에서 ./loadtest/run.sh stress writebehind-w2   (mixed 3회, 1회차는 monitor 로그와 함께)
+./stage.sh workers 1                         # 끝나면 원래대로 (④, worker 1개)
+```
+
+- monitor 로그는 5장의 명령 그대로 씁니다. **Pod CPU(`kubectl top`)는 정확**하지만, API 의 `/metrics` 는 요청을 받은 worker 하나의 값만 보여 줍니다
+  (`snip_db_pool_connections_in_use` 는 Pod 전체의 절반 정도). DB 쪽 판단은 DB CPU 와 `pg_stat_activity` 로 합니다.
+- 병목이 정말 DB 로 옮겨 갔는지 확인할 것: 한계 직전 API Pod CPU 가 2코어(2,000m)에 닿기 **전에** 멈추는지, DB CPU · `active` 연결이 ③ · ④보다 높은지.
+
+### 결과
+
+| 조건 | mixed 최대 RPS (3회 중간값) | 한계 직전 API CPU (Pod 당) | 한계 직전 DB CPU | 비고 |
+| --- | --- | --- | --- | --- |
+| ③ cache, worker 1 (본 측정) | 약 829 | 약 1,100 ~ 1,300m | 약 1,000 ~ 1,300m | 병목: API CPU |
+| ④ writebehind, worker 1 (본 측정) | 약 942 | 약 1,100m | 약 750 ~ 960m | 병목: API CPU |
+| ③ cache, worker 2 | | | | |
+| ④ writebehind, worker 2 | | | | |

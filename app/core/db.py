@@ -12,9 +12,11 @@ from app.core.redis import Backoff
 
 log = logging.getLogger("snip.db")
 
-# DB 연결 풀 크기 (SQLAlchemy 기본값과 같음). 동시 요청 제한(MAX_CONCURRENT_REQUESTS)의 기준이다.
-POOL_SIZE = 5
-MAX_OVERFLOW = 10
+# DB 연결 풀 크기 (기본 5 + 10, SQLAlchemy 기본값과 같음).
+# 동시 요청 제한(MAX_CONCURRENT_REQUESTS)의 기준이다. 프로세스(uvicorn worker)마다 따로 생긴다.
+# 환경변수 DB_POOL_SIZE · DB_MAX_OVERFLOW 로 바꾼다 (app/core/config.py).
+POOL_SIZE = get_settings().db_pool_size
+MAX_OVERFLOW = get_settings().db_max_overflow
 # 요청 1건은 한 번에 연결을 1개만 쓴다 (엔드포인트 세션을 닫은 뒤에 백그라운드 작업이 새로 연다).
 # 처리 중인 요청을 연결 수 이하로 두면 요청이 연결을 기다리는 일이 없다.
 # app/core/concurrency.py 참고
