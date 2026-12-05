@@ -141,29 +141,30 @@ def test_failed_batch_is_retried_by_same_writer_without_waiting_for_claim(
     assert redis.xlen(STREAM) == 0
 
 
-def test_retry_keeps_waiting_events_queued_until_pending_is_saved(
+def test_event_that_keeps_failing_does_not_block_new_events(
     redis, writer, db_session, url, monkeypatch
 ):
+    # DB 장애가 아니라 데이터 문제로 계속 실패하는 이벤트가 있어도, 그 재시도가 실패한 뒤에는
+    # RETRY_OWN_SECONDS 동안 새 이벤트를 처리한다 (큐 전체가 멈추지 않게).
+    real_insert = click_writer.insert_clicks
+
+    def insert(db, rows):
+        if any(r["referrer"] == "bad" for r in rows):
+            raise RuntimeError("bad row")
+        real_insert(db, rows)
+
+    monkeypatch.setattr(click_writer, "insert_clicks", insert)
     queue = ClickQueue(redis)
-    queue.enqueue(row(url.id))
-
-    def broken(db, rows):
-        raise RuntimeError("db down")
-
-    monkeypatch.setattr(click_writer, "insert_clicks", broken)
+    queue.enqueue(row(url.id, referrer="bad"))
     with pytest.raises(RuntimeError):
-        writer.step()
-    queue.enqueue(row(url.id, referrer="naver.com"))  # 장애 중에 들어온 클릭은 큐에서 기다린다
+        writer.step()  # 새 이벤트로 읽어 실패 → pending
+    queue.enqueue(row(url.id, referrer="naver.com"))
     with pytest.raises(RuntimeError):
-        writer.step()  # pending 만 다시 시도하고 새 이벤트는 읽지 않는다
-    assert redis.xpending(STREAM, GROUP)["pending"] == 1
+        writer.step()  # 자기 pending 재시도 실패 → 잠시 쉰다
+    writer.step()  # 그동안 새 이벤트는 저장된다
 
-    monkeypatch.undo()
-    writer.step()  # pending 저장
-    writer.step()  # 새 이벤트 저장
-
-    assert [c.referrer for c in clicks(db_session)] == ["instagram.com", "naver.com"]
-    assert redis.xlen(STREAM) == 0
+    assert [c.referrer for c in clicks(db_session)] == ["naver.com"]
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1  # 실패한 것은 버리지 않고 남는다
 
 
 def test_pending_event_deleted_from_stream_is_acked_not_retried(redis, writer, db_session, url):
