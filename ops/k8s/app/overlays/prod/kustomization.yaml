@@ -13,13 +13,22 @@ images:
 # 운영 호스트 포트. 학교망은 5001~5004 를 막고 8000 · 8080 · 8081 · 8888 은 통과시킨다 (2026-12-03 확인).
 # cutover.sh prod 로 처음 적용한다 (그 전에는 기존 snip-api/snip-web 가 쓰는 중).
 patches:
-  - target: {kind: Service, name: snip-api}
+  # 사용자가 들어오는 호스트 포트는 Gateway(nginx)가 받는다 (base/gateway.yaml).
+  - target: {kind: NginxProxy, name: snip-gateway}
     patch: |-
       - op: replace
-        path: /spec/ports/0/nodePort
+        path: /spec/kubernetes/service/nodePorts/0/port
         value: 8000
   - target: {kind: Service, name: snip-web}
     patch: |-
       - op: replace
         path: /spec/ports/0/nodePort
         value: 8080
+  # 워커 노드에 나눠 띄운다 (base/api.yaml 의 topologySpreadConstraints).
+  # DB 연결: Pod 마다 최대 15개(app/core/db.py) → API 4개 60 + click-writer 2개 30 = 90.
+  # DB 복제(snip-pg)의 max_connections 200 안쪽 (base/db.yaml).
+  - target: {kind: Deployment, name: snip-api}
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 4

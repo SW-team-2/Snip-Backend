@@ -4,10 +4,10 @@
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
-| `snip-prometheus` | 호스트 `:8000/metrics` 수집(15초, `instance` 라벨은 `snip-api:8000` 유지), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-prometheus` | snip-prod · snip-dev 의 API Pod 마다 `/metrics` 수집(15초, 쿠버네티스 API 경유, [수평 확장 후](#수평-확장-후-pod-마다-수집)), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
 | `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
-| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 전환 후 `/var/log/pods`). 앱 트레이스(OTLP)를 받아 Tempo 로 전달 | 내부 `:12345`, 트레이스 수신 `172.17.0.1:4318` (서버 안에서만) |
+| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 는 API 로 모든 노드의 Pod 로그). 앱 트레이스(OTLP)를 받아 Tempo 로 전달 | 내부 `:12345`, 트레이스 수신 `172.17.0.1:4318` (서버 안에서만) |
 | `snip-tempo` | 분산 트레이스 저장 (Tempo 3, 7일 보존) | 내부 `:3200` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
@@ -298,3 +298,28 @@ docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertma
 ## 이후 작업
 
 - 장애 시나리오 시연과 운영 문서 (#31)
+
+## 수평 확장 후: Pod 마다 수집
+API Pod 가 여러 노드에 흩어지면 NodePort(8000) 한 곳으로는 지표가 섞이고, `/var/log/pods`에는 팀 서버 노드 Pod 로그만 있습니다.
+그래서 Prometheus 와 Alloy 가 **쿠버네티스 API 서버를 거쳐** Pod 마다 수집합니다. Loki·Pod 포트를 다른 서버에 열지 않습니다.
+
+| 대상 | 방법 | 라벨 |
+| --- | --- | --- |
+| 지표 (`job="snip-api"`) | Pod 목록을 API 로 찾고, `pods/<pod>:8000/proxy/metrics` 로 수집 | `instance`·`pod`=Pod 이름, `node` |
+| 로그 (`container="snip-api"`) | `loki.source.kubernetes` 로 API 의 pods/log 를 읽음 | `pod` 추가 |
+
+- 같은 방식으로 `snip-click-writer`(클릭 큐 길이 · 저장 실패)와 `snip-db`(CloudNativePG, 복제 지연)도 수집합니다. 경보: `SnipClickBacklog`, `SnipDbReplicationLag`.
+- 개발 환경(snip-dev)도 수집합니다(부하 테스트 측정용). job 이름 끝에 `-dev` 가 붙어(`snip-api-dev` 등) 운영 경보 · 대시보드 · MCP 에 섞이지 않습니다. 권한은 `rbac.yaml` 의 snip-dev Role 입니다 (바꾼 뒤 `kubectl apply -f rbac.yaml`).
+- 로그: DB 복제 후 PostgreSQL 컨테이너 이름은 `postgres` 지만 기존처럼 `container="snip-db"` 로 남깁니다. click-writer 로그는 `container="click-writer"`.
+- 기존 규칙·대시보드·MCP 쿼리는 `sum` 으로 합치므로 그대로 동작합니다. `SnipApiDown`은 "모든 Pod 수집 실패 또는 Pod 없음"으로 바꿨습니다.
+- `instance` 값이 Pod 이름으로 바뀌어 이전 시리즈(`snip-api:8000`)와는 이어지지 않습니다.
+
+적용 순서 (팀 서버):
+```bash
+kubectl apply -f ~/Snip-Backend/ops/k8s/ops-access/rbac.yaml
+~/Snip-Backend/ops/k8s/ops-access/make-credentials.sh        # secrets/k8s_prometheus_token, k8s_alloy_token 추가
+# 레포의 ops/monitoring 을 ~/snip-monitoring 으로 다시 복사한 뒤
+docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+docker compose up -d prometheus alloy      # 새 마운트 때문에 restart 가 아니라 up
+# 확인: Prometheus Targets 의 snip-api 에 Pod 수만큼 UP, Grafana Explore 에서 {container="snip-api"} 에 pod 라벨
+```

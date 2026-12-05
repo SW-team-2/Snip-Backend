@@ -1,0 +1,59 @@
+# 로드 밸런서 (NGINX Gateway Fabric). 컨트롤러는 ops/k8s/gateway/install.sh 로 먼저 설치한다.
+#
+#   사용자 ─▶ 163.239.77.77:<nodePort> ─▶ nginx(snip-gateway-nginx) ─▶ snip-api Pod 들 (요청마다 분산)
+#
+# 컨트롤러가 이 Gateway 를 보고 같은 namespace 에 nginx Deployment · Service(snip-gateway-nginx)를 만든다.
+# 그 모양은 NginxProxy 로 정한다. 호스트 포트(nodePort)는 overlays 에서 환경별로 덮어쓴다.
+apiVersion: gateway.nginx.org/v1alpha2
+kind: NginxProxy
+metadata:
+  name: snip-gateway
+spec:
+  kubernetes:
+    deployment:
+      # 추가 IP 가 없어 입구는 sogang004 하나다. nginx 를 그 노드에 2개 띄워 프로세스 하나가 죽어도 받게 한다.
+      replicas: 2
+      pod:
+        nodeSelector:
+          snip.io/ingress: "true"          # gateway/install.sh 가 컨트롤 플레인 노드에 붙인다
+    service:
+      type: NodePort
+      # Local: 들어온 노드의 nginx 로만 보낸다 → 노드 간 SNAT 이 없어 nginx 가 방문자 IP 를 그대로 본다.
+      # (순 방문자 집계, IP 별 요청 제한에 필요. 그래서 nginx 는 입구 노드에 있어야 한다)
+      externalTrafficPolicy: Local
+      nodePorts:
+        - port: 30080                      # overlays 에서 8000(prod) / 8888(dev) 로 덮어쓴다
+          listenerPort: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: snip-gateway
+spec:
+  gatewayClassName: nginx
+  infrastructure:
+    parametersRef:
+      group: gateway.nginx.org
+      kind: NginxProxy
+      name: snip-gateway
+  listeners:
+    - name: http
+      port: 80
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          from: Same                       # 다른 환경의 라우트가 붙지 못하게
+---
+# 모든 경로를 API 로. nginx 는 Service 가 아니라 Pod 엔드포인트로 직접 나눠 보낸다(round robin).
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: snip-api
+spec:
+  parentRefs:
+    - name: snip-gateway
+      sectionName: http
+  rules:
+    - backendRefs:
+        - name: snip-api
+          port: 8000

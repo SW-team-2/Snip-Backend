@@ -1,0 +1,175 @@
+# Redis Sentinel: master 1 + replica 2, 각 Pod 에 sentinel 이 같이 돈다 (sentinel 3개, quorum 2).
+# 앱은 snip-redis-sentinel 에 현재 master 를 물어 접속한다 (app/core/redis.py).
+#
+#   쓰는 곳  리다이렉트 캐시(키 snip:link:*, TTL 있음) · 클릭 큐(Stream snip:clicks, TTL 없음)
+#   장애     master 가 5초 응답이 없으면 sentinel 2개 이상이 동의해 replica 하나를 master 로 올린다
+#   저장     AOF(1초마다 fsync). 클릭 큐가 재시작으로 사라지지 않게. 유실은 최대 약 1초
+#   메모리   volatile-lru: 가득 차면 TTL 있는 캐시 키만 밀어낸다. 클릭 큐(TTL 없음)는 지우지 않는다
+#            (그래도 차면 쓰기가 실패하고, 앱은 클릭을 DB 에 바로 저장한다)
+apiVersion: v1
+kind: Service
+metadata:
+  name: snip-redis-headless       # Pod 마다 고정 주소: snip-redis-N.snip-redis-headless.<ns>.svc.cluster.local
+spec:
+  clusterIP: None
+  # 시작 중(Ready 전)인 Pod 끼리도 서로 주소를 찾아야 master 를 정할 수 있다.
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: snip-redis
+  ports:
+    - {name: redis, port: 6379}
+    - {name: sentinel, port: 26379}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snip-redis-sentinel       # REDIS_SENTINELS=snip-redis-sentinel:26379 (api.yaml)
+spec:
+  selector:
+    app.kubernetes.io/name: snip-redis
+  ports:
+    - {name: sentinel, port: 26379, targetPort: sentinel}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: snip-redis-scripts
+data:
+  # 시작할 때 master 를 정하고 redis · sentinel 설정 파일을 만든다.
+  #  1) 다른 Pod 의 sentinel 이 알고 있는 master 가 있으면 그것을 따른다 (failover 이후 재시작)
+  #  2) 아무도 모르면(처음 시작 · 전부 재시작) snip-redis-0 이 master
+  init.sh: |
+    set -eu
+    DOMAIN="snip-redis-headless.${POD_NAMESPACE}.svc.cluster.local"
+    ME="${POD_NAME}.${DOMAIN}"
+    MASTER=""
+    for i in 0 1 2; do
+      peer="snip-redis-${i}.${DOMAIN}"
+      [ "$peer" = "$ME" ] && continue
+      m=$(redis-cli -h "$peer" -p 26379 --raw sentinel get-master-addr-by-name snip 2>/dev/null | head -n1 || true)
+      if [ -n "$m" ]; then MASTER="$m"; break; fi
+    done
+    [ -n "$MASTER" ] || MASTER="snip-redis-0.${DOMAIN}"
+    echo "me=$ME master=$MASTER"
+
+    cat > /etc/redis-run/redis.conf <<EOF
+    port 6379
+    dir /data
+    appendonly yes
+    appendfsync everysec
+    save ""
+    maxmemory 400mb
+    maxmemory-policy volatile-lru
+    replica-announce-ip ${ME}
+    EOF
+    if [ "$MASTER" != "$ME" ]; then
+      echo "replicaof ${MASTER} 6379" >> /etc/redis-run/redis.conf
+    fi
+
+    cat > /etc/redis-run/sentinel.conf <<EOF
+    port 26379
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel announce-ip ${ME}
+    sentinel monitor snip ${MASTER} 6379 2
+    sentinel down-after-milliseconds snip 5000
+    sentinel failover-timeout snip 60000
+    sentinel parallel-syncs snip 1
+    EOF
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: snip-redis
+spec:
+  serviceName: snip-redis-headless
+  replicas: 3
+  podManagementPolicy: Parallel   # 하나가 안 떠도 나머지는 뜨게 (master 결정은 init.sh 가 한다)
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-redis
+    spec:
+      # Redis 를 두기로 한 워커(sogang011 · 013 · 014)에만, 노드마다 하나씩.
+      nodeSelector:
+        snip.io/redis: "true"
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: snip-redis
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999            # 공식 이미지의 redis 사용자
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: config
+          image: redis:8.2-alpine
+          command: ["sh", "/scripts/init.sh"]
+          env:
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+          securityContext: &secure
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts}
+            - {name: run, mountPath: /etc/redis-run}
+      containers:
+        - name: redis
+          image: redis:8.2-alpine
+          command: ["redis-server", "/etc/redis-run/redis.conf"]
+          ports:
+            - {name: redis, containerPort: 6379}
+          securityContext: *secure
+          readinessProbe:
+            exec: {command: ["redis-cli", "ping"]}
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: {port: redis}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 640Mi}   # maxmemory 400mb + 복제 · AOF 재작성 여유
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: run, mountPath: /etc/redis-run}
+        - name: sentinel
+          image: redis:8.2-alpine
+          # sentinel 은 자기 설정 파일을 고쳐 쓰므로(감시 상태 기록) 쓰기 가능한 emptyDir 에 둔다.
+          command: ["redis-server", "/etc/redis-run/sentinel.conf", "--sentinel"]
+          ports:
+            - {name: sentinel, containerPort: 26379}
+          securityContext: *secure
+          readinessProbe:
+            exec: {command: ["redis-cli", "-p", "26379", "ping"]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: run, mountPath: /etc/redis-run}
+      volumes:
+        - name: scripts
+          configMap: {name: snip-redis-scripts}
+        - name: run
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 2Gi

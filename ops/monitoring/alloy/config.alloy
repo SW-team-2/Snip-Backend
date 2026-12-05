@@ -36,24 +36,59 @@ loki.source.docker "snip" {
 }
 
 // ── 쿠버네티스 (운영 전환 후) ─────────────────────────────────────────────
-// kubelet 이 남기는 Pod 로그 파일: /var/log/pods/<namespace>_<pod>_<uid>/<container>/<n>.log
-// SNIP_K8S_NAMESPACE(.env) 의 snip-api · snip-db 컨테이너만 읽는다. 기본값 none 이면 아무 파일도 맞지 않는다.
-local.file_match "k8s" {
-  path_targets = [
-    {"__path__" = "/var/log/pods/" + sys.env("SNIP_K8S_NAMESPACE") + "_*/snip-api/*.log"},
-    {"__path__" = "/var/log/pods/" + sys.env("SNIP_K8S_NAMESPACE") + "_*/snip-db/*.log"},
-  ]
-  sync_period = "10s"
+// API Pod 가 여러 노드에 흩어진다. /var/log/pods 파일은 팀 서버 노드의 Pod 것만 있으므로,
+// 쿠버네티스 API(pods/log)로 모든 노드의 Pod 로그를 읽는다. Loki 포트를 다른 서버에 열 필요가 없다.
+// SNIP_K8S_NAMESPACE(.env) 의 snip-api · snip-db(CloudNativePG 포함) · click-writer 컨테이너만 읽는다.
+// 기본값 none 이면 아무 Pod 도 맞지 않는다.
+// 권한: ops/k8s/ops-access/rbac.yaml 의 snip-alloy (pods list/watch, pods/log get)
+discovery.kubernetes "k8s" {
+  role              = "pod"
+  api_server        = "https://163.239.77.77:6443"
+  bearer_token_file = "/run/secrets/k8s_alloy_token"
+
+  tls_config {
+    ca_file = "/run/secrets/k8s_ca.crt"
+  }
+
+  namespaces {
+    names = [sys.env("SNIP_K8S_NAMESPACE")]
+  }
 }
 
 discovery.relabel "k8s" {
-  targets = local.file_match.k8s.targets
+  targets = discovery.kubernetes.k8s.targets
 
-  // 경로의 컨테이너 이름을 docker 와 같은 container 라벨로 쓴다 (대시보드·MCP 쿼리 그대로)
+  // initContainer(migrate, CloudNativePG 의 bootstrap 등)는 받지 않는다.
   rule {
-    source_labels = ["__path__"]
-    regex         = "/var/log/pods/[^/]+/([^/]+)/[^/]+"
+    source_labels = ["__meta_kubernetes_pod_container_init"]
+    regex         = "true"
+    action        = "drop"
+  }
+
+  // 컨테이너 이름을 docker 와 같은 container 라벨로 쓴다 (대시보드·MCP 쿼리 그대로)
+  rule {
+    source_labels = ["__meta_kubernetes_pod_container_name"]
     target_label  = "container"
+  }
+
+  // DB 복제(CloudNativePG, 클러스터 snip-pg)의 컨테이너 이름은 postgres 다. 기존과 같은 snip-db 로 부른다.
+  rule {
+    source_labels = ["__meta_kubernetes_pod_label_cnpg_io_cluster", "__meta_kubernetes_pod_container_name"]
+    regex         = "snip-pg;postgres"
+    target_label  = "container"
+    replacement   = "snip-db"
+  }
+
+  rule {
+    source_labels = ["container"]
+    regex         = "snip-api|snip-db|click-writer"
+    action        = "keep"
+  }
+
+  // Pod 가 여러 개라 어느 Pod 의 로그인지 남긴다. 값 수가 Pod 수로 한정돼 라벨로 써도 된다.
+  rule {
+    source_labels = ["__meta_kubernetes_pod_name"]
+    target_label  = "pod"
   }
 
   rule {
@@ -62,17 +97,24 @@ discovery.relabel "k8s" {
   }
 }
 
-loki.source.file "k8s" {
+loki.source.kubernetes "k8s" {
   targets    = discovery.relabel.k8s.output
   forward_to = [loki.process.k8s.receiver]
+
+  client {
+    api_server        = "https://163.239.77.77:6443"
+    bearer_token_file = "/run/secrets/k8s_alloy_token"
+
+    tls_config {
+      ca_file = "/run/secrets/k8s_ca.crt"
+    }
+  }
 }
 
-// CRI 로그 형식("<시각> stdout F <본문>")을 벗겨 docker 로그와 같은 본문만 남긴다.
 // kubelet readinessProbe 가 5초마다 부르는 GET /healthz 200 은 버린다 (docker 시절에는 없던 줄).
+// API 로 읽은 로그는 CRI 접두어("<시각> stdout F")가 없어 따로 벗기지 않는다.
 loki.process "k8s" {
   forward_to = [loki.process.snip.receiver]
-
-  stage.cri { }
 
   stage.drop {
     expression = "\"path\": \"/healthz\".*\"status\": 200"

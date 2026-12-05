@@ -8,6 +8,7 @@ alembic>=1.13
 user-agents>=2.2
 prometheus-client>=0.20
 anthropic>=2.8,<3.0
+redis>=5.0
 # 분산 트레이스 (app/core/tracing.py). instrumentation 0.66b 는 SDK 1.45 와 짝이다.
 opentelemetry-sdk~=1.45
 opentelemetry-exporter-otlp-proto-http~=1.45
@@ -22,4 +23,5 @@ hypothesis==6.170.26
 schemathesis==4.34.4
 mutmut==3.9.0
 pyyaml>=6.0
+fakeredis>=2.26
 ruff>=0.5

@@ -1,0 +1,91 @@
+# DB 매일 백업 (pg_dump). 복제는 백업이 아니다: 실수로 지운 데이터도 replica 에 바로 복사된다.
+# 그래서 하루 한 번 그 시점의 사본을 파일로 남긴다. 되살리기: ops/monitoring/RUNBOOK.md 의 "DB 백업에서 되살리기".
+#
+#   언제     매일 04:00 (Asia/Seoul)
+#   어디서   snip-pg-rw (현재 primary) 에서 pg_dump -Fc
+#   어디에   백업 노드(snip.io/backup=true: sogang015)의 local-path 볼륨. DB 노드가 아닌 곳에 두어
+#            DB 서버와 백업이 함께 사라지지 않게 한다
+#   얼마나   7일치를 남기고 오래된 것은 지운다
+#
+# CloudNativePG 클러스터가 있어야 동작하므로 DB 복제와 같은 라벨(db-cluster)을 단다.
+# migrate-db.sh 가 클러스터를 만들 때 함께 적용되고, 그 전에는 scale-out.sh 가 건너뛴다.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: snip-pg-backup
+  labels:
+    snip.io/part: db-cluster
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path   # 처음 쓰는 Pod 가 뜬 노드(백업 노드)의 디스크에 만들어진다
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: snip-pg-backup
+  labels:
+    snip.io/part: db-cluster
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid       # 이전 백업이 안 끝났으면 건너뛴다
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3       # 실패한 Job 을 남겨 'kubectl logs job/...' 로 원인을 본다
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: snip-pg-backup
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            snip.io/backup: "true"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 26             # 이미지의 postgres 사용자
+            runAsGroup: 26
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: pg-dump
+              # DB 와 같은 이미지 → pg_dump 버전이 서버와 같다
+              image: ghcr.io/cloudnative-pg/postgresql:16
+              env:
+                - name: PGHOST
+                  value: snip-pg-rw
+                - name: PGDATABASE
+                  value: snip
+                - name: PGUSER
+                  valueFrom: {secretKeyRef: {name: snip-pg-app, key: username}}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: snip-pg-app, key: password}}
+              command: ["bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  name=/backup/snip-$(TZ=Asia/Seoul date +%Y%m%d-%H%M%S).dump
+                  # 다 쓴 뒤에 이름을 붙인다: 중간에 실패해도 반쪽 파일이 백업처럼 보이지 않게
+                  trap 'rm -f "$name.part"' EXIT
+                  pg_dump -Fc -f "$name.part"
+                  pg_restore --list "$name.part" > /dev/null   # 읽을 수 있는 파일인지 확인
+                  mv "$name.part" "$name"
+                  find /backup -name '*.part' -delete
+                  find /backup -name 'snip-*.dump' -mtime +6 -delete
+                  echo "백업 완료: $name ($(du -h "$name" | cut -f1))"
+                  ls -lh /backup
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: backup, mountPath: /backup}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 512Mi}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: {claimName: snip-pg-backup}

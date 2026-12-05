@@ -22,7 +22,21 @@ services:
     volumes:
       - ./prometheus:/etc/prometheus:ro
       - prometheus-data:/prometheus
-    # 운영 API 를 호스트 포트(8000)로 수집한다. docker compose 든 쿠버네티스 NodePort 든 같은 주소다.
+      # 운영 API Pod 를 쿠버네티스 API 로 찾고 수집한다 (prometheus.yml 의 snip-api).
+      # ops/k8s/ops-access/make-credentials.sh 가 만든다. 없으면 Docker 가 폴더를 만들지 않게 막는다.
+      - type: bind
+        source: ./secrets/k8s_ca.crt
+        target: /run/secrets/k8s_ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/k8s_prometheus_token
+        target: /run/secrets/k8s_prometheus_token
+        read_only: true
+        bind:
+          create_host_path: false
+    # 장애 실험 API 를 호스트 포트(5005)로 수집한다 (prometheus.yml 의 snip-chaos-api).
     extra_hosts:
       - host.docker.internal:host-gateway
     networks:
@@ -81,8 +95,21 @@ services:
       # 컨테이너 로그를 읽기 위해 필요하다. :ro 는 소켓 파일 쓰기만 막을 뿐 Docker API 권한은 그대로이므로
       # 수집 대상은 config.alloy 에서 이름으로 제한한다.
       - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/log/pods:/var/log/pods:ro  # 쿠버네티스 Pod 로그 (SNIP_K8S_NAMESPACE 의 snip-api · snip-db 만)
       - alloy-data:/var/lib/alloy/data
+      # 쿠버네티스 Pod 로그는 API 서버로 읽는다 (모든 노드, config.alloy 의 loki.source.kubernetes).
+      # ops/k8s/ops-access/make-credentials.sh 가 만든다.
+      - type: bind
+        source: ./secrets/k8s_ca.crt
+        target: /run/secrets/k8s_ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets/k8s_alloy_token
+        target: /run/secrets/k8s_alloy_token
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       # 운영이 쿠버네티스로 옮겨지면 .env 에 SNIP_K8S_NAMESPACE=snip-prod. 그 전에는 none(아무것도 읽지 않음)
       SNIP_K8S_NAMESPACE: ${SNIP_K8S_NAMESPACE:-none}

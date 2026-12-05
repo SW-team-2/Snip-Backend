@@ -6,8 +6,8 @@ prod(snip-prod)를 쿠버네티스로 옮긴 뒤에도 Docker로 도는 `~/snip-
 |---|---|---|
 | ops-mcp | Bearer 토큰 + CA (`CONTAINER_BACKEND=k8s`) | pods get/list |
 | ops-runner | kubeconfig (`deployctl.sh`의 kubectl) | deployments get/list/watch, `snip-api`만 patch, replicasets/pods/pods/log 조회, `snip-db-0`만 exec |
-| Prometheus | 권한 없음. 호스트 포트 `host.docker.internal:8000` 수집 | - |
-| Alloy | 권한 없음. `/var/log/pods` 파일 수집 | - |
+| Prometheus | Bearer 토큰 + CA. API Pod 를 찾아 API 서버 경유(pods/proxy)로 Pod 마다 `/metrics` 수집 | pods get/list/watch, pods/proxy **get** |
+| Alloy | Bearer 토큰 + CA. API 서버로 모든 노드의 Pod 로그 수집 | pods get/list/watch, pods/log get |
 
 Secret, 다른 Deployment, 다른 namespace에는 접근할 수 없습니다(`kubectl auth can-i`로 확인함).
 
@@ -26,6 +26,7 @@ kubectl apply -f ~/Snip-Backend/ops/k8s/ops-access/rbac.yaml
 ~/Snip-Backend/ops/k8s/ops-access/make-credentials.sh      # → ~/snip-monitoring/secrets/k8s_*
 ```
 - `k8s_ca.crt`, `k8s_ops_mcp_token`은 644입니다. ops-mcp 컨테이너 사용자(uid 10002)가 읽어야 하고, `secrets/` 폴더는 700으로 막혀 있습니다.
+- `k8s_prometheus_token`, `k8s_alloy_token`도 644입니다(Prometheus는 nobody, Alloy도 컨테이너 사용자로 읽음).
 - `k8s_ops_runner.kubeconfig`는 600입니다. runner는 `OPS_RUNNER_UID`(파일 소유자)로 실행됩니다.
 - 토큰을 바꾸려면 `kubectl -n snip-prod delete secret snip-ops-mcp-token snip-ops-runner-token`을 실행하고, rbac.yaml을 다시 적용한 뒤 스크립트를 다시 실행하고 컨테이너를 재시작합니다.
 
