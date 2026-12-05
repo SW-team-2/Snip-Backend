@@ -1,0 +1,2268 @@
+=== 21:42:55
+snip-api-fd4854c4c-ks8zk              2m    83Mi    
+snip-api-fd4854c4c-rw4g9              2m    84Mi    
+snip-api-fd4854c4c-rwnlc              2m    83Mi    
+snip-api-fd4854c4c-wd4bw              2m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             14m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    35Mi    
+snip-redis-0                          24m   8Mi     
+snip-redis-1                          25m   8Mi     
+snip-redis-2                          24m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:01
+snip-api-fd4854c4c-ks8zk              2m    83Mi    
+snip-api-fd4854c4c-rw4g9              2m    84Mi    
+snip-api-fd4854c4c-rwnlc              2m    83Mi    
+snip-api-fd4854c4c-wd4bw              2m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             14m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    35Mi    
+snip-redis-0                          24m   8Mi     
+snip-redis-1                          25m   8Mi     
+snip-redis-2                          24m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:06
+snip-api-fd4854c4c-ks8zk              2m    83Mi    
+snip-api-fd4854c4c-rw4g9              2m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              2m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             12m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    35Mi    
+snip-redis-0                          25m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          25m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:12
+snip-api-fd4854c4c-ks8zk              2m    83Mi    
+snip-api-fd4854c4c-rw4g9              2m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              2m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             12m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    35Mi    
+snip-redis-0                          25m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          25m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:17
+snip-api-fd4854c4c-ks8zk              2m    83Mi    
+snip-api-fd4854c4c-rw4g9              2m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              2m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             12m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    35Mi    
+snip-redis-0                          25m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          25m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:23
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             25m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   36Mi    
+snip-redis-0                          25m   9Mi     
+snip-redis-1                          26m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:28
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             25m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   36Mi    
+snip-redis-0                          25m   9Mi     
+snip-redis-1                          26m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:34
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             25m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   36Mi    
+snip-redis-0                          25m   9Mi     
+snip-redis-1                          26m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:39
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             24m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          23m   8Mi     
+snip-redis-1                          26m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:45
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             24m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          23m   8Mi     
+snip-redis-1                          26m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:50
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             15m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          27m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          23m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:43:56
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             15m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          27m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          23m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:01
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             15m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          27m   8Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          23m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:07
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             24m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          26m   9Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          22m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|24
+=== 21:44:12
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             24m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          26m   9Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          22m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|24
+=== 21:44:18
+snip-api-fd4854c4c-ks8zk              3m    83Mi    
+snip-api-fd4854c4c-rw4g9              3m    84Mi    
+snip-api-fd4854c4c-rwnlc              3m    83Mi    
+snip-api-fd4854c4c-wd4bw              3m    83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             24m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   35Mi    
+snip-redis-0                          26m   9Mi     
+snip-redis-1                          24m   8Mi     
+snip-redis-2                          22m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|24
+=== 21:44:23
+snip-api-fd4854c4c-ks8zk              3m     83Mi    
+snip-api-fd4854c4c-rw4g9              3m     84Mi    
+snip-api-fd4854c4c-rwnlc              3m     83Mi    
+snip-api-fd4854c4c-wd4bw              3m     83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             246m   262Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m    35Mi    
+snip-redis-0                          23m    8Mi     
+snip-redis-1                          25m    8Mi     
+snip-redis-2                          24m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:29
+snip-api-fd4854c4c-ks8zk              3m     83Mi    
+snip-api-fd4854c4c-rw4g9              3m     84Mi    
+snip-api-fd4854c4c-rwnlc              3m     83Mi    
+snip-api-fd4854c4c-wd4bw              3m     83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             246m   262Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m    35Mi    
+snip-redis-0                          23m    8Mi     
+snip-redis-1                          25m    8Mi     
+snip-redis-2                          24m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:34
+snip-api-fd4854c4c-ks8zk              3m     83Mi    
+snip-api-fd4854c4c-rw4g9              3m     84Mi    
+snip-api-fd4854c4c-rwnlc              3m     83Mi    
+snip-api-fd4854c4c-wd4bw              3m     83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             246m   262Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m    35Mi    
+snip-redis-0                          23m    8Mi     
+snip-redis-1                          25m    8Mi     
+snip-redis-2                          24m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:40
+snip-api-fd4854c4c-ks8zk              3m     83Mi    
+snip-api-fd4854c4c-rw4g9              3m     84Mi    
+snip-api-fd4854c4c-rwnlc              3m     83Mi    
+snip-api-fd4854c4c-wd4bw              3m     83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             454m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m    35Mi    
+snip-redis-0                          29m    9Mi     
+snip-redis-1                          24m    8Mi     
+snip-redis-2                          24m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:46
+snip-api-fd4854c4c-ks8zk              3m     83Mi    
+snip-api-fd4854c4c-rw4g9              3m     84Mi    
+snip-api-fd4854c4c-rwnlc              3m     83Mi    
+snip-api-fd4854c4c-wd4bw              3m     83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             454m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   10m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m    35Mi    
+snip-redis-0                          29m    9Mi     
+snip-redis-1                          24m    8Mi     
+snip-redis-2                          24m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:44:51
+snip-api-fd4854c4c-ks8zk              8m    83Mi    
+snip-api-fd4854c4c-rw4g9              32m   84Mi    
+snip-api-fd4854c4c-rwnlc              29m   83Mi    
+snip-api-fd4854c4c-wd4bw              21m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             77m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   11m   36Mi    
+snip-redis-0                          28m   8Mi     
+snip-redis-1                          25m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:44:57
+snip-api-fd4854c4c-ks8zk              8m    83Mi    
+snip-api-fd4854c4c-rw4g9              32m   84Mi    
+snip-api-fd4854c4c-rwnlc              29m   83Mi    
+snip-api-fd4854c4c-wd4bw              21m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             77m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   11m   36Mi    
+snip-redis-0                          28m   8Mi     
+snip-redis-1                          25m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:45:02
+snip-api-fd4854c4c-ks8zk              8m    83Mi    
+snip-api-fd4854c4c-rw4g9              32m   84Mi    
+snip-api-fd4854c4c-rwnlc              29m   83Mi    
+snip-api-fd4854c4c-wd4bw              21m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             77m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   11m   36Mi    
+snip-redis-0                          28m   8Mi     
+snip-redis-1                          25m   8Mi     
+snip-redis-2                          26m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:45:08
+snip-api-fd4854c4c-ks8zk              43m   84Mi    
+snip-api-fd4854c4c-rw4g9              63m   84Mi    
+snip-api-fd4854c4c-rwnlc              63m   83Mi    
+snip-api-fd4854c4c-wd4bw              57m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             68m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   14m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   14m   36Mi    
+snip-redis-0                          31m   8Mi     
+snip-redis-1                          28m   8Mi     
+snip-redis-2                          27m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:45:13
+snip-api-fd4854c4c-ks8zk              43m   84Mi    
+snip-api-fd4854c4c-rw4g9              63m   84Mi    
+snip-api-fd4854c4c-rwnlc              63m   83Mi    
+snip-api-fd4854c4c-wd4bw              57m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             68m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   14m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   14m   36Mi    
+snip-redis-0                          31m   8Mi     
+snip-redis-1                          28m   8Mi     
+snip-redis-2                          27m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|24
+=== 21:45:19
+snip-api-fd4854c4c-ks8zk              43m   84Mi    
+snip-api-fd4854c4c-rw4g9              63m   84Mi    
+snip-api-fd4854c4c-rwnlc              63m   83Mi    
+snip-api-fd4854c4c-wd4bw              57m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             68m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   14m   36Mi    
+snip-gateway-nginx-549b5b647c-7446x   14m   36Mi    
+snip-redis-0                          31m   8Mi     
+snip-redis-1                          28m   8Mi     
+snip-redis-2                          27m   8Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:45:24
+snip-api-fd4854c4c-ks8zk              77m    83Mi    
+snip-api-fd4854c4c-rw4g9              97m    84Mi    
+snip-api-fd4854c4c-rwnlc              89m    83Mi    
+snip-api-fd4854c4c-wd4bw              86m    84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             126m   254Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   16m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   14m    36Mi    
+snip-redis-0                          31m    8Mi     
+snip-redis-1                          27m    8Mi     
+snip-redis-2                          28m    8Mi     
+snip-web-5649b578f6-6249r             2m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:45:30
+snip-api-fd4854c4c-ks8zk              77m    83Mi    
+snip-api-fd4854c4c-rw4g9              97m    84Mi    
+snip-api-fd4854c4c-rwnlc              89m    83Mi    
+snip-api-fd4854c4c-wd4bw              86m    84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             126m   254Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   16m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   14m    36Mi    
+snip-redis-0                          31m    8Mi     
+snip-redis-1                          27m    8Mi     
+snip-redis-2                          28m    8Mi     
+snip-web-5649b578f6-6249r             2m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:45:35
+snip-api-fd4854c4c-ks8zk              99m    83Mi    
+snip-api-fd4854c4c-rw4g9              97m    84Mi    
+snip-api-fd4854c4c-rwnlc              103m   83Mi    
+snip-api-fd4854c4c-wd4bw              109m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             128m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   18m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   18m    36Mi    
+snip-redis-0                          34m    9Mi     
+snip-redis-1                          29m    8Mi     
+snip-redis-2                          26m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:45:41
+snip-api-fd4854c4c-ks8zk              99m    83Mi    
+snip-api-fd4854c4c-rw4g9              97m    84Mi    
+snip-api-fd4854c4c-rwnlc              103m   83Mi    
+snip-api-fd4854c4c-wd4bw              109m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             128m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   18m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   18m    36Mi    
+snip-redis-0                          34m    9Mi     
+snip-redis-1                          29m    8Mi     
+snip-redis-2                          26m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:45:46
+snip-api-fd4854c4c-ks8zk              99m    83Mi    
+snip-api-fd4854c4c-rw4g9              97m    84Mi    
+snip-api-fd4854c4c-rwnlc              103m   83Mi    
+snip-api-fd4854c4c-wd4bw              109m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             128m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   18m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   18m    36Mi    
+snip-redis-0                          34m    9Mi     
+snip-redis-1                          29m    8Mi     
+snip-redis-2                          26m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:45:52
+snip-api-fd4854c4c-ks8zk              136m   84Mi    
+snip-api-fd4854c4c-rw4g9              120m   84Mi    
+snip-api-fd4854c4c-rwnlc              123m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             127m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   20m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   20m    36Mi    
+snip-redis-0                          36m    9Mi     
+snip-redis-1                          27m    8Mi     
+snip-redis-2                          31m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:45:57
+snip-api-fd4854c4c-ks8zk              136m   84Mi    
+snip-api-fd4854c4c-rw4g9              120m   84Mi    
+snip-api-fd4854c4c-rwnlc              123m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             127m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   20m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   20m    36Mi    
+snip-redis-0                          36m    9Mi     
+snip-redis-1                          27m    8Mi     
+snip-redis-2                          31m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:46:03
+snip-api-fd4854c4c-ks8zk              136m   84Mi    
+snip-api-fd4854c4c-rw4g9              120m   84Mi    
+snip-api-fd4854c4c-rwnlc              123m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             127m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   20m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   20m    36Mi    
+snip-redis-0                          36m    9Mi     
+snip-redis-1                          27m    8Mi     
+snip-redis-2                          31m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:46:08
+snip-api-fd4854c4c-ks8zk              154m   83Mi    
+snip-api-fd4854c4c-rw4g9              141m   84Mi    
+snip-api-fd4854c4c-rwnlc              151m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             139m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   23m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   23m    37Mi    
+snip-redis-0                          37m    9Mi     
+snip-redis-1                          30m    9Mi     
+snip-redis-2                          28m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:46:14
+snip-api-fd4854c4c-ks8zk              154m   83Mi    
+snip-api-fd4854c4c-rw4g9              141m   84Mi    
+snip-api-fd4854c4c-rwnlc              151m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             139m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   23m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   23m    37Mi    
+snip-redis-0                          37m    9Mi     
+snip-redis-1                          30m    9Mi     
+snip-redis-2                          28m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:46:19
+snip-api-fd4854c4c-ks8zk              154m   83Mi    
+snip-api-fd4854c4c-rw4g9              141m   84Mi    
+snip-api-fd4854c4c-rwnlc              151m   83Mi    
+snip-api-fd4854c4c-wd4bw              138m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             139m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   23m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   23m    37Mi    
+snip-redis-0                          37m    9Mi     
+snip-redis-1                          30m    9Mi     
+snip-redis-2                          28m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|22
+idle in transaction|1
+=== 21:46:25
+snip-api-fd4854c4c-ks8zk              171m   83Mi    
+snip-api-fd4854c4c-rw4g9              168m   84Mi    
+snip-api-fd4854c4c-rwnlc              185m   83Mi    
+snip-api-fd4854c4c-wd4bw              162m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             175m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   24m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          40m    9Mi     
+snip-redis-1                          28m    8Mi     
+snip-redis-2                          30m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:46:30
+snip-api-fd4854c4c-ks8zk              171m   83Mi    
+snip-api-fd4854c4c-rw4g9              168m   84Mi    
+snip-api-fd4854c4c-rwnlc              185m   83Mi    
+snip-api-fd4854c4c-wd4bw              162m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             175m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   24m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          40m    9Mi     
+snip-redis-1                          28m    8Mi     
+snip-redis-2                          30m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:46:36
+snip-api-fd4854c4c-ks8zk              202m   84Mi    
+snip-api-fd4854c4c-rw4g9              190m   85Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              198m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             174m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   26m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          38m    9Mi     
+snip-redis-1                          31m    8Mi     
+snip-redis-2                          27m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|24
+=== 21:46:41
+snip-api-fd4854c4c-ks8zk              202m   84Mi    
+snip-api-fd4854c4c-rw4g9              190m   85Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              198m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             174m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   26m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          38m    9Mi     
+snip-redis-1                          31m    8Mi     
+snip-redis-2                          27m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|24
+=== 21:46:47
+snip-api-fd4854c4c-ks8zk              202m   84Mi    
+snip-api-fd4854c4c-rw4g9              190m   85Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              198m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             174m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   26m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          38m    9Mi     
+snip-redis-1                          31m    8Mi     
+snip-redis-2                          27m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:46:52
+snip-api-fd4854c4c-ks8zk              210m   83Mi    
+snip-api-fd4854c4c-rw4g9              221m   84Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              200m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             187m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   27m    35Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          40m    9Mi     
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          29m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|21
+idle in transaction|2
+=== 21:46:58
+snip-api-fd4854c4c-ks8zk              210m   83Mi    
+snip-api-fd4854c4c-rw4g9              221m   84Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              200m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             187m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   27m    35Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          40m    9Mi     
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          29m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:47:03
+snip-api-fd4854c4c-ks8zk              210m   83Mi    
+snip-api-fd4854c4c-rw4g9              221m   84Mi    
+snip-api-fd4854c4c-rwnlc              204m   83Mi    
+snip-api-fd4854c4c-wd4bw              200m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             187m   250Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   27m    35Mi    
+snip-gateway-nginx-549b5b647c-7446x   25m    36Mi    
+snip-redis-0                          40m    9Mi     
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          29m    8Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:47:09
+snip-api-fd4854c4c-ks8zk              241m   84Mi    
+snip-api-fd4854c4c-rw4g9              230m   85Mi    
+snip-api-fd4854c4c-rwnlc              226m   83Mi    
+snip-api-fd4854c4c-wd4bw              216m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             208m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   31m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   28m    36Mi    
+snip-redis-0                          43m    9Mi     
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:47:14
+snip-api-fd4854c4c-ks8zk              241m   84Mi    
+snip-api-fd4854c4c-rw4g9              230m   85Mi    
+snip-api-fd4854c4c-rwnlc              226m   83Mi    
+snip-api-fd4854c4c-wd4bw              216m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             208m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   31m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   28m    36Mi    
+snip-redis-0                          43m    9Mi     
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:47:20
+snip-api-fd4854c4c-ks8zk              259m   84Mi    
+snip-api-fd4854c4c-rw4g9              270m   84Mi    
+snip-api-fd4854c4c-rwnlc              242m   83Mi    
+snip-api-fd4854c4c-wd4bw              246m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             230m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   31m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   31m    36Mi    
+snip-redis-0                          40m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          29m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|21
+idle in transaction|2
+=== 21:47:26
+snip-api-fd4854c4c-ks8zk              259m   84Mi    
+snip-api-fd4854c4c-rw4g9              270m   84Mi    
+snip-api-fd4854c4c-rwnlc              242m   83Mi    
+snip-api-fd4854c4c-wd4bw              246m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             230m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   31m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   31m    36Mi    
+snip-redis-0                          40m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          29m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|22
+idle in transaction|2
+=== 21:47:31
+snip-api-fd4854c4c-ks8zk              259m   84Mi    
+snip-api-fd4854c4c-rw4g9              270m   84Mi    
+snip-api-fd4854c4c-rwnlc              242m   83Mi    
+snip-api-fd4854c4c-wd4bw              246m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             230m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   31m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   31m    36Mi    
+snip-redis-0                          40m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          29m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:47:37
+snip-api-fd4854c4c-ks8zk              266m   84Mi    
+snip-api-fd4854c4c-rw4g9              283m   84Mi    
+snip-api-fd4854c4c-rwnlc              265m   83Mi    
+snip-api-fd4854c4c-wd4bw              274m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             232m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   32m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   32m    36Mi    
+snip-redis-0                          43m    9Mi     
+snip-redis-1                          31m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:47:42
+snip-api-fd4854c4c-ks8zk              266m   84Mi    
+snip-api-fd4854c4c-rw4g9              283m   84Mi    
+snip-api-fd4854c4c-rwnlc              265m   83Mi    
+snip-api-fd4854c4c-wd4bw              274m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             232m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   32m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   32m    36Mi    
+snip-redis-0                          43m    9Mi     
+snip-redis-1                          31m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|22
+idle in transaction|2
+=== 21:47:48
+snip-api-fd4854c4c-ks8zk              266m   84Mi    
+snip-api-fd4854c4c-rw4g9              283m   84Mi    
+snip-api-fd4854c4c-rwnlc              265m   83Mi    
+snip-api-fd4854c4c-wd4bw              274m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             232m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   32m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   32m    36Mi    
+snip-redis-0                          43m    9Mi     
+snip-redis-1                          31m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:47:53
+snip-api-fd4854c4c-ks8zk              275m   84Mi    
+snip-api-fd4854c4c-rw4g9              286m   84Mi    
+snip-api-fd4854c4c-rwnlc              285m   83Mi    
+snip-api-fd4854c4c-wd4bw              298m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             258m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   34m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   34m    36Mi    
+snip-redis-0                          42m    9Mi     
+snip-redis-1                          26m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+-|1
+active|1
+idle|20
+idle in transaction|4
+=== 21:47:59
+snip-api-fd4854c4c-ks8zk              275m   84Mi    
+snip-api-fd4854c4c-rw4g9              286m   84Mi    
+snip-api-fd4854c4c-rwnlc              285m   83Mi    
+snip-api-fd4854c4c-wd4bw              298m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             258m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   34m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   34m    36Mi    
+snip-redis-0                          42m    9Mi     
+snip-redis-1                          26m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:48:04
+snip-api-fd4854c4c-ks8zk              275m   84Mi    
+snip-api-fd4854c4c-rw4g9              286m   84Mi    
+snip-api-fd4854c4c-rwnlc              285m   83Mi    
+snip-api-fd4854c4c-wd4bw              298m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             258m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   34m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   34m    36Mi    
+snip-redis-0                          42m    9Mi     
+snip-redis-1                          26m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+=== 21:48:10
+snip-api-fd4854c4c-ks8zk              344m   84Mi    
+snip-api-fd4854c4c-rw4g9              337m   84Mi    
+snip-api-fd4854c4c-rwnlc              326m   83Mi    
+snip-api-fd4854c4c-wd4bw              334m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             283m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   36m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   37m    36Mi    
+snip-redis-0                          44m    9Mi     
+snip-redis-1                          30m    9Mi     
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+=== 21:48:15
+snip-api-fd4854c4c-ks8zk              344m   84Mi    
+snip-api-fd4854c4c-rw4g9              337m   84Mi    
+snip-api-fd4854c4c-rwnlc              326m   83Mi    
+snip-api-fd4854c4c-wd4bw              334m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             283m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   36m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   37m    36Mi    
+snip-redis-0                          44m    9Mi     
+snip-redis-1                          30m    9Mi     
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|21
+idle in transaction|3
+=== 21:48:21
+snip-api-fd4854c4c-ks8zk              375m   84Mi    
+snip-api-fd4854c4c-rw4g9              368m   84Mi    
+snip-api-fd4854c4c-rwnlc              369m   84Mi    
+snip-api-fd4854c4c-wd4bw              334m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             283m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   40m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   42m    35Mi    
+snip-redis-0                          44m    10Mi    
+snip-redis-1                          27m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|2
+idle|23
+=== 21:48:27
+snip-api-fd4854c4c-ks8zk              375m   84Mi    
+snip-api-fd4854c4c-rw4g9              368m   84Mi    
+snip-api-fd4854c4c-rwnlc              369m   84Mi    
+snip-api-fd4854c4c-wd4bw              334m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             283m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   40m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   42m    35Mi    
+snip-redis-0                          44m    10Mi    
+snip-redis-1                          27m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|1
+idle|24
+=== 21:48:32
+snip-api-fd4854c4c-ks8zk              375m   84Mi    
+snip-api-fd4854c4c-rw4g9              368m   84Mi    
+snip-api-fd4854c4c-rwnlc              369m   84Mi    
+snip-api-fd4854c4c-wd4bw              334m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             283m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   40m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   42m    35Mi    
+snip-redis-0                          44m    10Mi    
+snip-redis-1                          27m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:48:38
+snip-api-fd4854c4c-ks8zk              396m   84Mi    
+snip-api-fd4854c4c-rw4g9              405m   84Mi    
+snip-api-fd4854c4c-rwnlc              406m   84Mi    
+snip-api-fd4854c4c-wd4bw              402m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             336m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   45m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   44m    36Mi    
+snip-redis-0                          47m    10Mi    
+snip-redis-1                          26m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|22
+idle in transaction|2
+=== 21:48:43
+snip-api-fd4854c4c-ks8zk              396m   84Mi    
+snip-api-fd4854c4c-rw4g9              405m   84Mi    
+snip-api-fd4854c4c-rwnlc              406m   84Mi    
+snip-api-fd4854c4c-wd4bw              402m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             336m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   45m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   44m    36Mi    
+snip-redis-0                          47m    10Mi    
+snip-redis-1                          26m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:48:49
+snip-api-fd4854c4c-ks8zk              396m   84Mi    
+snip-api-fd4854c4c-rw4g9              405m   84Mi    
+snip-api-fd4854c4c-rwnlc              406m   84Mi    
+snip-api-fd4854c4c-wd4bw              402m   83Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             336m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   45m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   44m    36Mi    
+snip-redis-0                          47m    10Mi    
+snip-redis-1                          26m    11Mi    
+snip-redis-2                          28m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|22
+idle in transaction|1
+=== 21:48:54
+snip-api-fd4854c4c-ks8zk              425m   84Mi    
+snip-api-fd4854c4c-rw4g9              439m   85Mi    
+snip-api-fd4854c4c-rwnlc              450m   84Mi    
+snip-api-fd4854c4c-wd4bw              450m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             336m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   47m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   48m    36Mi    
+snip-redis-0                          48m    10Mi    
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          29m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|2
+idle|22
+idle in transaction|1
+=== 21:49:00
+snip-api-fd4854c4c-ks8zk              425m   84Mi    
+snip-api-fd4854c4c-rw4g9              439m   85Mi    
+snip-api-fd4854c4c-rwnlc              450m   84Mi    
+snip-api-fd4854c4c-wd4bw              450m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             336m   247Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   47m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   48m    36Mi    
+snip-redis-0                          48m    10Mi    
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          29m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|23
+idle in transaction|1
+=== 21:49:05
+snip-api-fd4854c4c-ks8zk              463m   84Mi    
+snip-api-fd4854c4c-rw4g9              490m   85Mi    
+snip-api-fd4854c4c-rwnlc              470m   85Mi    
+snip-api-fd4854c4c-wd4bw              465m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             353m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   51m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   48m    36Mi    
+snip-redis-0                          49m    10Mi    
+snip-redis-1                          27m    10Mi    
+snip-redis-2                          26m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|1
+idle|25
+=== 21:49:11
+snip-api-fd4854c4c-ks8zk              463m   84Mi    
+snip-api-fd4854c4c-rw4g9              490m   85Mi    
+snip-api-fd4854c4c-rwnlc              470m   85Mi    
+snip-api-fd4854c4c-wd4bw              465m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             353m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   51m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   48m    36Mi    
+snip-redis-0                          49m    10Mi    
+snip-redis-1                          27m    10Mi    
+snip-redis-2                          26m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+idle in transaction|1
+=== 21:49:16
+snip-api-fd4854c4c-ks8zk              463m   84Mi    
+snip-api-fd4854c4c-rw4g9              490m   85Mi    
+snip-api-fd4854c4c-rwnlc              470m   85Mi    
+snip-api-fd4854c4c-wd4bw              465m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             353m   248Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   51m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   48m    36Mi    
+snip-redis-0                          49m    10Mi    
+snip-redis-1                          27m    10Mi    
+snip-redis-2                          26m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:49:22
+snip-api-fd4854c4c-ks8zk              529m   84Mi    
+snip-api-fd4854c4c-rw4g9              546m   85Mi    
+snip-api-fd4854c4c-rwnlc              531m   85Mi    
+snip-api-fd4854c4c-wd4bw              532m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             410m   252Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   54m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   54m    36Mi    
+snip-redis-0                          50m    10Mi    
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|24
+idle in transaction|1
+=== 21:49:28
+snip-api-fd4854c4c-ks8zk              529m   84Mi    
+snip-api-fd4854c4c-rw4g9              546m   85Mi    
+snip-api-fd4854c4c-rwnlc              531m   85Mi    
+snip-api-fd4854c4c-wd4bw              532m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             410m   252Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   54m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   54m    36Mi    
+snip-redis-0                          50m    10Mi    
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:49:33
+snip-api-fd4854c4c-ks8zk              529m   84Mi    
+snip-api-fd4854c4c-rw4g9              546m   85Mi    
+snip-api-fd4854c4c-rwnlc              531m   85Mi    
+snip-api-fd4854c4c-wd4bw              532m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             410m   252Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   54m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   54m    36Mi    
+snip-redis-0                          50m    10Mi    
+snip-redis-1                          27m    9Mi     
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|1
+idle|23
+idle in transaction|2
+=== 21:49:39
+snip-api-fd4854c4c-ks8zk              541m   84Mi    
+snip-api-fd4854c4c-rw4g9              546m   85Mi    
+snip-api-fd4854c4c-rwnlc              531m   85Mi    
+snip-api-fd4854c4c-wd4bw              552m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             438m   252Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   54m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   54m    36Mi    
+snip-redis-0                          51m    10Mi    
+snip-redis-1                          24m    9Mi     
+snip-redis-2                          28m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|24
+idle in transaction|1
+=== 21:49:44
+snip-api-fd4854c4c-ks8zk              541m   84Mi    
+snip-api-fd4854c4c-rw4g9              546m   85Mi    
+snip-api-fd4854c4c-rwnlc              531m   85Mi    
+snip-api-fd4854c4c-wd4bw              552m   84Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             438m   252Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   54m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   54m    36Mi    
+snip-redis-0                          51m    10Mi    
+snip-redis-1                          24m    9Mi     
+snip-redis-2                          28m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 9.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 5.0
+active|3
+idle|22
+idle in transaction|8
+=== 21:49:50
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              568m   86Mi    
+snip-api-fd4854c4c-rwnlc              569m   85Mi    
+snip-api-fd4854c4c-wd4bw              625m   86Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             509m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   58m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   58m    36Mi    
+snip-redis-0                          55m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          27m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 4.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 5.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 7.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 7.0
+active|2
+idle|23
+idle in transaction|17
+=== 21:49:56
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              568m   86Mi    
+snip-api-fd4854c4c-rwnlc              569m   85Mi    
+snip-api-fd4854c4c-wd4bw              625m   86Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             509m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   58m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   58m    36Mi    
+snip-redis-0                          55m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          27m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:50:01
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              568m   86Mi    
+snip-api-fd4854c4c-rwnlc              569m   85Mi    
+snip-api-fd4854c4c-wd4bw              625m   86Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             509m   249Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   58m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   58m    36Mi    
+snip-redis-0                          55m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          27m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|24
+=== 21:50:07
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              878m   90Mi    
+snip-api-fd4854c4c-rwnlc              892m   92Mi    
+snip-api-fd4854c4c-wd4bw              828m   89Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             991m   233Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   63m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   65m    37Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          35m    9Mi     
+snip-redis-2                          38m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|2
+idle|24
+=== 21:50:13
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              878m   90Mi    
+snip-api-fd4854c4c-rwnlc              892m   92Mi    
+snip-api-fd4854c4c-wd4bw              828m   89Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             991m   233Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   63m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   65m    37Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          35m    9Mi     
+snip-redis-2                          38m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|3
+idle|22
+idle in transaction|1
+=== 21:50:18
+snip-api-fd4854c4c-ks8zk              639m   87Mi    
+snip-api-fd4854c4c-rw4g9              878m   90Mi    
+snip-api-fd4854c4c-rwnlc              892m   92Mi    
+snip-api-fd4854c4c-wd4bw              828m   89Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             991m   233Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   63m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   65m    37Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          35m    9Mi     
+snip-redis-2                          38m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:50:24
+snip-api-fd4854c4c-ks8zk              769m   93Mi    
+snip-api-fd4854c4c-rw4g9              708m   91Mi    
+snip-api-fd4854c4c-rwnlc              673m   94Mi    
+snip-api-fd4854c4c-wd4bw              705m   91Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             554m   235Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   72m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   67m    36Mi    
+snip-redis-0                          61m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          31m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:50:29
+snip-api-fd4854c4c-ks8zk              769m   93Mi    
+snip-api-fd4854c4c-rw4g9              708m   91Mi    
+snip-api-fd4854c4c-rwnlc              673m   94Mi    
+snip-api-fd4854c4c-wd4bw              705m   91Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             554m   235Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   72m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   67m    36Mi    
+snip-redis-0                          61m    10Mi    
+snip-redis-1                          29m    9Mi     
+snip-redis-2                          31m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|2
+idle|24
+=== 21:50:35
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              754m   90Mi    
+snip-api-fd4854c4c-rwnlc              737m   93Mi    
+snip-api-fd4854c4c-wd4bw              770m   91Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             588m   237Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   73m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   66m    37Mi    
+snip-redis-0                          63m    10Mi    
+snip-redis-1                          32m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|4
+idle|19
+idle in transaction|3
+=== 21:50:41
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              754m   90Mi    
+snip-api-fd4854c4c-rwnlc              737m   93Mi    
+snip-api-fd4854c4c-wd4bw              770m   91Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             588m   237Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   73m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   66m    37Mi    
+snip-redis-0                          63m    10Mi    
+snip-redis-1                          32m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|23
+idle in transaction|2
+=== 21:50:46
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              754m   90Mi    
+snip-api-fd4854c4c-rwnlc              737m   93Mi    
+snip-api-fd4854c4c-wd4bw              770m   91Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             588m   237Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   73m    37Mi    
+snip-gateway-nginx-549b5b647c-7446x   66m    37Mi    
+snip-redis-0                          63m    10Mi    
+snip-redis-1                          32m    9Mi     
+snip-redis-2                          30m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|23
+idle in transaction|2
+=== 21:50:52
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              819m   91Mi    
+snip-api-fd4854c4c-rwnlc              798m   95Mi    
+snip-api-fd4854c4c-wd4bw              832m   92Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             653m   236Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   78m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   71m    37Mi    
+snip-redis-0                          65m    10Mi    
+snip-redis-1                          30m    10Mi    
+snip-redis-2                          33m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|1
+idle|25
+=== 21:50:57
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              819m   91Mi    
+snip-api-fd4854c4c-rwnlc              798m   95Mi    
+snip-api-fd4854c4c-wd4bw              832m   92Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             653m   236Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   78m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   71m    37Mi    
+snip-redis-0                          65m    10Mi    
+snip-redis-1                          30m    10Mi    
+snip-redis-2                          33m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|2
+idle|22
+idle in transaction|2
+=== 21:51:03
+snip-api-fd4854c4c-ks8zk              756m   94Mi    
+snip-api-fd4854c4c-rw4g9              819m   91Mi    
+snip-api-fd4854c4c-rwnlc              798m   95Mi    
+snip-api-fd4854c4c-wd4bw              832m   92Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             653m   236Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   78m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   71m    37Mi    
+snip-redis-0                          65m    10Mi    
+snip-redis-1                          30m    10Mi    
+snip-redis-2                          33m    10Mi    
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|2
+idle|20
+idle in transaction|4
+=== 21:51:09
+snip-api-fd4854c4c-ks8zk              866m   94Mi    
+snip-api-fd4854c4c-rw4g9              863m   92Mi    
+snip-api-fd4854c4c-rwnlc              840m   95Mi    
+snip-api-fd4854c4c-wd4bw              868m   94Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             653m   236Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   81m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   73m    36Mi    
+snip-redis-0                          65m    10Mi    
+snip-redis-1                          32m    10Mi    
+snip-redis-2                          36m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 2.0
+active|1
+idle|23
+idle in transaction|2
+=== 21:51:14
+snip-api-fd4854c4c-ks8zk              866m   94Mi    
+snip-api-fd4854c4c-rw4g9              863m   92Mi    
+snip-api-fd4854c4c-rwnlc              840m   95Mi    
+snip-api-fd4854c4c-wd4bw              868m   94Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             653m   236Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   81m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   73m    36Mi    
+snip-redis-0                          65m    10Mi    
+snip-redis-1                          32m    10Mi    
+snip-redis-2                          36m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|3
+idle|18
+idle in transaction|5
+=== 21:51:20
+snip-api-fd4854c4c-ks8zk              936m   96Mi    
+snip-api-fd4854c4c-rw4g9              947m   96Mi    
+snip-api-fd4854c4c-rwnlc              909m   96Mi    
+snip-api-fd4854c4c-wd4bw              930m   94Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             753m   234Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   73m    36Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          34m    10Mi    
+snip-redis-2                          33m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|2
+idle|23
+idle in transaction|1
+=== 21:51:26
+snip-api-fd4854c4c-ks8zk              936m   96Mi    
+snip-api-fd4854c4c-rw4g9              947m   96Mi    
+snip-api-fd4854c4c-rwnlc              909m   96Mi    
+snip-api-fd4854c4c-wd4bw              930m   94Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             753m   234Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   73m    36Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          34m    10Mi    
+snip-redis-2                          33m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 4.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|2
+idle|21
+idle in transaction|3
+=== 21:51:31
+snip-api-fd4854c4c-ks8zk              936m   96Mi    
+snip-api-fd4854c4c-rw4g9              947m   96Mi    
+snip-api-fd4854c4c-rwnlc              909m   96Mi    
+snip-api-fd4854c4c-wd4bw              930m   94Mi    
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             753m   234Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m    36Mi    
+snip-gateway-nginx-549b5b647c-7446x   73m    36Mi    
+snip-redis-0                          67m    10Mi    
+snip-redis-1                          34m    10Mi    
+snip-redis-2                          33m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 1.0
+active|4
+idle|22
+idle in transaction|1
+=== 21:51:37
+snip-api-fd4854c4c-ks8zk              936m    96Mi    
+snip-api-fd4854c4c-rw4g9              1044m   96Mi    
+snip-api-fd4854c4c-rwnlc              1034m   97Mi    
+snip-api-fd4854c4c-wd4bw              1065m   100Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             990m    239Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m     36Mi    
+snip-gateway-nginx-549b5b647c-7446x   83m     36Mi    
+snip-redis-0                          70m     10Mi    
+snip-redis-1                          32m     9Mi     
+snip-redis-2                          30m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 4.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 3.0
+active|1
+idle|18
+idle in transaction|10
+=== 21:51:43
+snip-api-fd4854c4c-ks8zk              936m    96Mi    
+snip-api-fd4854c4c-rw4g9              1044m   96Mi    
+snip-api-fd4854c4c-rwnlc              1034m   97Mi    
+snip-api-fd4854c4c-wd4bw              1065m   100Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             990m    239Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m     36Mi    
+snip-gateway-nginx-549b5b647c-7446x   83m     36Mi    
+snip-redis-0                          70m     10Mi    
+snip-redis-1                          32m     9Mi     
+snip-redis-2                          30m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 3.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 4.0
+active|3
+idle|21
+idle in transaction|2
+=== 21:51:48
+snip-api-fd4854c4c-ks8zk              936m    96Mi    
+snip-api-fd4854c4c-rw4g9              1044m   96Mi    
+snip-api-fd4854c4c-rwnlc              1034m   97Mi    
+snip-api-fd4854c4c-wd4bw              1065m   100Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             990m    239Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   87m     36Mi    
+snip-gateway-nginx-549b5b647c-7446x   83m     36Mi    
+snip-redis-0                          70m     10Mi    
+snip-redis-1                          32m     9Mi     
+snip-redis-2                          30m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 4.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 4.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 8.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 4.0
+active|3
+idle|18
+idle in transaction|14
+=== 21:51:54
+snip-api-fd4854c4c-ks8zk              1056m   96Mi    
+snip-api-fd4854c4c-rw4g9              1130m   97Mi    
+snip-api-fd4854c4c-rwnlc              1087m   97Mi    
+snip-api-fd4854c4c-wd4bw              1074m   101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             990m    239Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   95m     37Mi    
+snip-gateway-nginx-549b5b647c-7446x   88m     36Mi    
+snip-redis-0                          72m     10Mi    
+snip-redis-1                          31m     10Mi    
+snip-redis-2                          37m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 2.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 1.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 4.0
+active|2
+idle|27
+idle in transaction|10
+=== 21:52:00
+snip-api-fd4854c4c-ks8zk              1056m   96Mi    
+snip-api-fd4854c4c-rw4g9              1130m   97Mi    
+snip-api-fd4854c4c-rwnlc              1087m   97Mi    
+snip-api-fd4854c4c-wd4bw              1074m   101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             990m    239Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   95m     37Mi    
+snip-gateway-nginx-549b5b647c-7446x   88m     36Mi    
+snip-redis-0                          72m     10Mi    
+snip-redis-1                          31m     10Mi    
+snip-redis-2                          37m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 5.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 7.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 7.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 4.0
+active|5
+idle|25
+idle in transaction|8
+=== 21:52:06
+snip-api-fd4854c4c-ks8zk              1120m   97Mi    
+snip-api-fd4854c4c-rw4g9              1289m   100Mi   
+snip-api-fd4854c4c-rwnlc              1343m   100Mi   
+snip-api-fd4854c4c-wd4bw              1183m   102Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1331m   232Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   95m     37Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          70m     11Mi    
+snip-redis-1                          33m     9Mi     
+snip-redis-2                          34m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 10.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 6.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 8.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 5.0
+active|4
+idle|20
+idle in transaction|10
+=== 21:52:11
+snip-api-fd4854c4c-ks8zk              1120m   97Mi    
+snip-api-fd4854c4c-rw4g9              1289m   100Mi   
+snip-api-fd4854c4c-rwnlc              1343m   100Mi   
+snip-api-fd4854c4c-wd4bw              1183m   102Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1331m   232Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   95m     37Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          70m     11Mi    
+snip-redis-1                          33m     9Mi     
+snip-redis-2                          34m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 5.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:17
+snip-api-fd4854c4c-ks8zk              1120m   97Mi    
+snip-api-fd4854c4c-rw4g9              1289m   100Mi   
+snip-api-fd4854c4c-rwnlc              1343m   100Mi   
+snip-api-fd4854c4c-wd4bw              1183m   102Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1331m   232Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   95m     37Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          70m     11Mi    
+snip-redis-1                          33m     9Mi     
+snip-redis-2                          34m     9Mi     
+snip-web-5649b578f6-6249r             1m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:23
+snip-api-fd4854c4c-ks8zk              1012m   102Mi   
+snip-api-fd4854c4c-rw4g9              960m    104Mi   
+snip-api-fd4854c4c-rwnlc              951m    103Mi   
+snip-api-fd4854c4c-wd4bw              1298m   103Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1923m   255Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   104m    40Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          73m     10Mi    
+snip-redis-1                          30m     10Mi    
+snip-redis-2                          32m     9Mi     
+snip-web-5649b578f6-6249r             3m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:28
+snip-api-fd4854c4c-ks8zk              1012m   102Mi   
+snip-api-fd4854c4c-rw4g9              960m    104Mi   
+snip-api-fd4854c4c-rwnlc              951m    103Mi   
+snip-api-fd4854c4c-wd4bw              1298m   103Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1923m   255Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   104m    40Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          73m     10Mi    
+snip-redis-1                          30m     10Mi    
+snip-redis-2                          32m     9Mi     
+snip-web-5649b578f6-6249r             3m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:34
+snip-api-fd4854c4c-ks8zk              1012m   102Mi   
+snip-api-fd4854c4c-rw4g9              960m    104Mi   
+snip-api-fd4854c4c-rwnlc              951m    103Mi   
+snip-api-fd4854c4c-wd4bw              1298m   103Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m      64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m      64Mi    
+snip-db-0                             1923m   255Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   104m    40Mi    
+snip-gateway-nginx-549b5b647c-7446x   95m     39Mi    
+snip-redis-0                          73m     10Mi    
+snip-redis-1                          30m     10Mi    
+snip-redis-2                          32m     9Mi     
+snip-web-5649b578f6-6249r             3m      70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:39
+snip-api-fd4854c4c-ks8zk              3m     101Mi   
+snip-api-fd4854c4c-rw4g9              960m   104Mi   
+snip-api-fd4854c4c-rwnlc              3m     102Mi   
+snip-api-fd4854c4c-wd4bw              75m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             652m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   28m    35Mi    
+snip-gateway-nginx-549b5b647c-7446x   58m    36Mi    
+snip-redis-0                          37m    10Mi    
+snip-redis-1                          27m    10Mi    
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:45
+snip-api-fd4854c4c-ks8zk              3m     101Mi   
+snip-api-fd4854c4c-rw4g9              960m   104Mi   
+snip-api-fd4854c4c-rwnlc              3m     102Mi   
+snip-api-fd4854c4c-wd4bw              75m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m     64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m     64Mi    
+snip-db-0                             652m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   28m    35Mi    
+snip-gateway-nginx-549b5b647c-7446x   58m    36Mi    
+snip-redis-0                          37m    10Mi    
+snip-redis-1                          27m    10Mi    
+snip-redis-2                          27m    9Mi     
+snip-web-5649b578f6-6249r             1m     70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:50
+snip-api-fd4854c4c-ks8zk              3m    101Mi   
+snip-api-fd4854c4c-rw4g9              3m    103Mi   
+snip-api-fd4854c4c-rwnlc              3m    102Mi   
+snip-api-fd4854c4c-wd4bw              3m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             21m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    36Mi    
+snip-redis-0                          24m   10Mi    
+snip-redis-1                          26m   10Mi    
+snip-redis-2                          25m   10Mi    
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:52:56
+snip-api-fd4854c4c-ks8zk              3m    101Mi   
+snip-api-fd4854c4c-rw4g9              3m    103Mi   
+snip-api-fd4854c4c-rwnlc              3m    102Mi   
+snip-api-fd4854c4c-wd4bw              3m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             21m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    36Mi    
+snip-redis-0                          24m   10Mi    
+snip-redis-1                          26m   10Mi    
+snip-redis-2                          25m   10Mi    
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:53:01
+snip-api-fd4854c4c-ks8zk              3m    101Mi   
+snip-api-fd4854c4c-rw4g9              3m    103Mi   
+snip-api-fd4854c4c-rwnlc              3m    102Mi   
+snip-api-fd4854c4c-wd4bw              3m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             21m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   9m    36Mi    
+snip-redis-0                          24m   10Mi    
+snip-redis-1                          26m   10Mi    
+snip-redis-2                          25m   10Mi    
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
+=== 21:53:07
+snip-api-fd4854c4c-ks8zk              3m    101Mi   
+snip-api-fd4854c4c-rw4g9              3m    103Mi   
+snip-api-fd4854c4c-rwnlc              3m    102Mi   
+snip-api-fd4854c4c-wd4bw              3m    101Mi   
+snip-click-writer-7d849b44bf-7cg4r    1m    64Mi    
+snip-click-writer-7d849b44bf-qvvgx    1m    64Mi    
+snip-db-0                             20m   225Mi   
+snip-gateway-nginx-549b5b647c-4p2vs   11m   35Mi    
+snip-gateway-nginx-549b5b647c-7446x   10m   36Mi    
+snip-redis-0                          25m   10Mi    
+snip-redis-1                          25m   9Mi     
+snip-redis-2                          25m   9Mi     
+snip-web-5649b578f6-6249r             1m    70Mi    
+snip-api-fd4854c4c-ks8zk snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rw4g9 snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-rwnlc snip_db_pool_connections_in_use 0.0
+snip-api-fd4854c4c-wd4bw snip_db_pool_connections_in_use 0.0
+active|1
+idle|25
