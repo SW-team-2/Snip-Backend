@@ -148,7 +148,7 @@ kubectl -n snip-dev exec "$(kubectl -n snip-dev get pod -l cnpg.io/instanceRole=
 | ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 (2026-12-05 측정 완료) | `baseline` | |
 | ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` (2026-12-05 측정 완료) | `lb` | Pod 별 요청 분배 |
 | ③ + 읽기 캐시 | `./stage.sh cache` (2026-12-05 측정 완료) | `cache` | 캐시 적중률 |
-| ④ + Write-behind | `./stage.sh full` | `writebehind` | 클릭 큐 길이 |
+| ④ + Write-behind | `./stage.sh full` (2026-12-06 측정 완료) | `writebehind` | 클릭 큐 길이 |
 | ⑤ + DB 복제 | `migrate-db.sh dev` 후 `./stage.sh full` | `replica` | 복제 지연, failover 시간 |
 
 ```bash
@@ -190,12 +190,13 @@ cd ~/Snip-Backend/ops/k8s/app
 | 기준선 (2026-12-05, k8s) | 약 210 | 7ms | 36ms | 약 215 | 약 175 | 0% |
 | ② + 로드밸런서 · API 4 (2026-12-05) | 약 771 | 7ms | 28ms | 약 771 | 약 688 | 0% |
 | ③ + 읽기 캐시 (2026-12-05) | 약 829 | 7ms | 30ms | 약 829 | 약 638 | 0% |
-| ④ + Write-behind | | | | | | |
-| ⑤ + DB 복제 | | | | | | |
+| ④ + Write-behind (2026-12-06) | 약 942 | 7ms | 32ms | 약 967 | 약 542 | 0% |
+| ⑤ + DB 복제 | (나중에 구현) | | | | | |
 
 - 최대 RPS: `stress` 가 중단된 시점의 초당 요청 수. 끝까지 통과하면 `MAX_RATE` 를 올려서 다시 측정합니다.
-- 원본 결과와 해석: 기준선 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) · ② [`reports/2026-12-05-lb/`](reports/2026-12-05-lb/README.md) · ③ [`reports/2026-12-05-cache/`](reports/2026-12-05-cache/README.md).
-- ② ~ ③의 한계는 **API Pod 마다 uvicorn 프로세스 1개의 CPU** 입니다 (③ 측정 중 서버 지표로 확인. DB · Redis · nginx 는 여유). stress(mixed)는 3회 중간값입니다.
+- 원본 결과와 해석: 기준선 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) · ② [`reports/2026-12-05-lb/`](reports/2026-12-05-lb/README.md) · ③ [`reports/2026-12-05-cache/`](reports/2026-12-05-cache/README.md) · ④ [`reports/2026-12-06-writebehind/`](reports/2026-12-06-writebehind/README.md).
+- ② ~ ④의 한계는 **API Pod 마다 uvicorn 프로세스 1개의 CPU** 입니다 (③ · ④ 측정 중 서버 지표로 확인. DB · Redis · nginx 는 여유).
+  ④는 클릭 저장을 요청 밖으로 빼 API · DB CPU 를 줄였기 때문에 같은 한계에서 처리량이 늘었습니다. stress(mixed)는 3회 중간값입니다.
 - `results/` 는 커밋하지 않습니다. 발표·비교에 쓸 결과만 `reports/<날짜>-<단계>/` 로 옮겨 커밋합니다.
 
 ---
@@ -242,4 +243,7 @@ python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭
 | ② lb (API 4) | api | 2.1초 (실패 1건) | 0초 | 0 | 0 |
 | ③ cache | api | 0초 | 0초 | 0 | 0 |
 | ③ cache | redis | 0초 (최대 응답 110ms) | 0초 | 0 | 0 |
+| ④ writebehind | api | 0초 | 0초 | 0 | 0 |
+| ④ writebehind | redis | 0초 | 0초 | 0 | 0 |
+| ④ writebehind | db | **0초 (리다이렉트 실패 0)** | 1.4초 | 0 | 0 (81초 늦게 저장 2건) |
 
