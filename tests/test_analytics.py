@@ -113,6 +113,7 @@ def test_response_shape(client, me, link):
         "browsers",
     }
     assert data["link"]["id"] == link.id
+    assert data["link"]["name"] is None
     assert set(data["summary"]) == {"totalClicks", "uniqueVisitors", "activeVisitors"}
     assert set(data["summary"]["totalClicks"]) == {"value", "changeRate", "trend"}
     assert data["summary"]["activeVisitors"]["windowMinutes"] == 5

@@ -21,6 +21,8 @@ class Url(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     code = Column(String(10), unique=True, nullable=False)
     original_url = Column(Text, nullable=False)
+    # 링크 별명. 대시보드에서 링크를 구분하는 데 쓴다 (#110). NULL = 별명 없음.
+    name = Column(String(50), nullable=True)
     created_at = Column(TIMESTAMP, default=datetime.utcnow, nullable=False)
     expires_at = Column(TIMESTAMP, nullable=True)
     deleted_at = Column(TIMESTAMP, nullable=True)

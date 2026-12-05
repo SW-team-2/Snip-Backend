@@ -5,7 +5,7 @@ from fastapi import APIRouter, Query, Response, status
 from app.api.deps import CurrentUser, OwnedLink
 from app.core.db import DbSession
 from app.schemas.common import DataResponse
-from app.schemas.link import Link, LinkCreateRequest, LinkList, LinkSort
+from app.schemas.link import Link, LinkCreateRequest, LinkList, LinkSort, LinkUpdateRequest
 from app.services import links as link_service
 
 router = APIRouter(prefix="/api/links", tags=["links"])
@@ -45,6 +45,21 @@ def list_links(
         db, user, page=page, page_size=page_size, sort=sort
     )
     return DataResponse(data=LinkList(items=items, page=page, page_size=page_size, total=total))
+
+
+@router.patch(
+    "/{linkId}",
+    response_model=DataResponse[Link],
+    summary="링크 별명 수정",
+    responses={
+        401: {"description": "X-User-Id 헤더 없음 또는 알 수 없는 사용자"},
+        404: {"description": "존재하지 않거나, 내 소유가 아니거나, 삭제된 링크"},
+    },
+)
+def update_link(body: LinkUpdateRequest, link: OwnedLink, db: DbSession):
+    """링크 별명을 바꾼다. name 이 null · 빈 문자열이면 별명을 지운다."""
+    link_service.update_link_name(db, link, body.name)
+    return DataResponse(data=link_service.to_link(link, link_service.count_clicks(db, link)))
 
 
 @router.delete(
