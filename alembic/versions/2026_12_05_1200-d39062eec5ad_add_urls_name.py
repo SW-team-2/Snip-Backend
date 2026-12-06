@@ -1,24 +1,24 @@
 """add urls.name
 
-링크 별명. 대시보드 링크 선택 목록에서 링크를 구분하는 데 쓴다 (#110).
-값이 없는 기존 행은 그대로 둔다(NULL = 별명 없음).
-
 Revision ID: d39062eec5ad
-Revises: 60060beaa7b7
+Revises: 7b1e4c2a9f10
 Create Date: 2026-12-05 12:00:00
 
+링크 별명. 대시보드 링크 선택 목록에서 링크를 구분하는 데 쓴다 (#110).
+값이 없는 기존 행은 그대로 둔다(NULL = 별명 없음).
 """
-from typing import Sequence, Union
 
-from alembic import op
+from collections.abc import Sequence
+
 import sqlalchemy as sa
 
+from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = 'd39062eec5ad'
-down_revision: Union[str, Sequence[str], None] = '60060beaa7b7'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision: str = "d39062eec5ad"
+down_revision: str | Sequence[str] | None = "7b1e4c2a9f10"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
