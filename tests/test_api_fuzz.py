@@ -1,7 +1,8 @@
 """Schemathesis: docs/api/openapi.yaml 로 요청을 만들어 앱을 직접 호출하는 스펙 퍼징 (#91).
 
 - 서버 없이 app.main.app 을 ASGI 로 직접 호출한다.
-- DB 는 client fixture 와 같은 인메모리 SQLite, Claude 는 가짜 클라이언트 (비용 없음).
+- DB 는 client fixture 와 같은 테스트 DB (TEST_DATABASE_URL 의 Postgres, 없으면 인메모리 SQLite),
+  Claude 는 가짜 클라이언트 (비용 없음).
 - 검사: 500 없음, 상태 코드·헤더·본문 스펙 일치, 스펙에 맞는 요청은 수락, 어긋난 요청은 거부.
 - 연산마다 예제 수를 제한해 Jenkins Test 단계 시간을 관리한다.
 """
