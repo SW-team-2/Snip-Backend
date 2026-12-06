@@ -56,6 +56,7 @@ def create_link(db: Session, user: User, req: LinkCreateRequest) -> Url:
             user_id=user.id,
             code=code,
             original_url=req.original_url,
+            name=req.name,
             expires_at=_to_db_time(req.expires_at),
         )
 
@@ -87,6 +88,16 @@ def delete_link(db: Session, url: Url) -> None:
     db.commit()
 
 
+def update_link_name(db: Session, url: Url, name: str | None) -> None:
+    """링크 별명을 바꾼다. None 이면 별명을 지운다."""
+    url.name = name
+    db.commit()
+
+
+def count_clicks(db: Session, url: Url) -> int:
+    return db.scalar(select(func.count(Click.id)).where(Click.url_id == url.id)) or 0
+
+
 def build_short_url(code: str) -> str:
     return f"{get_settings().short_base_url.rstrip('/')}/{code}"
 
@@ -105,6 +116,7 @@ def to_link(url: Url, total_clicks: int) -> Link:
     return Link(
         id=url.id,
         code=url.code,
+        name=url.name,
         short_url=build_short_url(url.code),
         original_url=url.original_url,
         created_at=url.created_at,

@@ -17,9 +17,33 @@ CODE_PATTERN = re.compile(rf"^[A-Za-z0-9_-]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}
 # 코드 패턴(4~10자, 영숫자·_·-)에 맞는 경로만 적는다. 새 경로를 추가하면 여기도 추가할 것.
 RESERVED_CODES = frozenset({"docs", "redoc", "healthz", "metrics"})
 
+# DB 컬럼 urls.name(VARCHAR(50)) 과 같아야 한다.
+LINK_NAME_MAX_LENGTH = 50
+
 
 def _invalid_url(message: str):
     return user_message_error(message, status_code=400, code="INVALID_URL")
+
+
+def _normalize_link_name(value: str | None) -> str | None:
+    """링크 별명: 앞뒤 공백을 지우고, 비면 None(별명 없음)."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > LINK_NAME_MAX_LENGTH:
+        raise user_message_error(f"별명은 {LINK_NAME_MAX_LENGTH}자 이하여야 합니다.")
+    if has_control_char(value):
+        raise user_message_error("별명에 사용할 수 없는 문자가 있습니다.")
+    return value
+
+
+# 길이 제한은 한국어 메시지를 내기 위해 검증기에서 직접 검사하고, 문서에만 표기한다.
+_LINK_NAME_DESCRIPTION = (
+    f"링크 별명. 앞뒤 공백을 지운 뒤 {LINK_NAME_MAX_LENGTH}자 이하. "
+    "null · 빈 문자열(공백만 포함)이면 별명 없음."
+)
 
 
 class LinkCreateRequest(CamelModel):
@@ -36,6 +60,12 @@ class LinkCreateRequest(CamelModel):
     expires_at: datetime | None = Field(
         default=None,
         description="만료 시각(UTC). null 이면 만료 없음. 시간대가 없으면 UTC 로 간주한다.",
+    )
+    name: str | None = Field(
+        default=None,
+        json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
+        description=_LINK_NAME_DESCRIPTION,
+        examples=["인스타 프로필 링크"],
     )
 
     @field_validator("original_url")
@@ -82,6 +112,26 @@ class LinkCreateRequest(CamelModel):
             raise user_message_error("만료 시각은 현재 이후여야 합니다.")
         return value
 
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return _normalize_link_name(value)
+
+
+class LinkUpdateRequest(CamelModel):
+    """PATCH /api/links/{linkId}. 지금은 별명만 바꾼다."""
+
+    name: str | None = Field(
+        json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
+        description=_LINK_NAME_DESCRIPTION + " 별명을 지우려면 null 을 보낸다.",
+        examples=["인스타 프로필 링크"],
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return _normalize_link_name(value)
+
 
 LinkStatus = Literal["active", "expired"]
 
@@ -89,6 +139,7 @@ LinkStatus = Literal["active", "expired"]
 class Link(CamelModel):
     id: int = Field(description="DB PK. `/api/links/{linkId}/...` 경로에 사용")
     code: str = Field(description="단축 코드. 리다이렉트 경로에 사용")
+    name: str | None = Field(description="링크 별명. 없으면 null")
     short_url: str
     original_url: str
     created_at: UtcDatetime
