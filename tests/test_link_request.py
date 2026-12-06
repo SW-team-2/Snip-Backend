@@ -157,7 +157,8 @@ def test_invalid_custom_code_400(code):
 def test_code_max_length_matches_db_column():
     """코드 최대 길이가 DB 컬럼보다 길면 검증은 통과하고 저장에서 500 이 난다 (v0.4.1 까지의 버그).
 
-    테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않아 요청 테스트로는 잡히지 않으므로 직접 비교한다.
+    로컬 기본 테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않아
+    요청 테스트로는 잡히지 않으므로 직접 비교한다.
     """
     from app.models import Url
     from app.schemas.link import CODE_MAX_LENGTH
