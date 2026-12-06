@@ -33,6 +33,7 @@ class FakeKube:
     def __init__(self):
         self.api_pods: list[dict] = []
         self.db_pod: dict | None = pod("snip-db-0", container="snip-db", image="postgres:16")
+        self.pg_primary: list[dict] = []  # CloudNativePG 로 옮긴 뒤
         self.requests: list[httpx2.Request] = []
         self.status = 200
 
@@ -44,7 +45,10 @@ class FakeKube:
         if path == "/api/v1/namespaces/snip-prod/pods/snip-db-0":
             return httpx2.Response(200, json=self.db_pod) if self.db_pod else httpx2.Response(404)
         if path == "/api/v1/namespaces/snip-prod/pods":
-            assert request.url.params["labelSelector"] == "app.kubernetes.io/name=snip-api"
+            selector = request.url.params["labelSelector"]
+            if selector == "cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary":
+                return httpx2.Response(200, json={"items": self.pg_primary})
+            assert selector == "app.kubernetes.io/name=snip-api"
             return httpx2.Response(200, json={"items": self.api_pods})
         return httpx2.Response(404)
 
@@ -124,3 +128,16 @@ def test_pod_status_tool_works_with_kubernetes(kube, k8s, tmp_path):
     assert by_name["snip-api"]["state"] == "running"
     assert by_name["snip-api"]["image_tag"] == "prod-8"
     assert by_name["snip-db"]["image"] == "postgres:16"
+
+
+def test_db_is_cloudnativepg_primary_after_migration(kube, k8s):
+    kube.pg_primary = [
+        pod("snip-pg-2", container="postgres", image="ghcr.io/cloudnative-pg/postgresql:16")
+    ]
+    info = inspect(k8s, "snip-db")
+    assert info["Pod"] == "snip-pg-2"  # failover 로 바뀐 primary
+    assert info["Config"]["Image"] == "ghcr.io/cloudnative-pg/postgresql:16"
+
+
+def test_db_falls_back_to_statefulset_before_migration(kube, k8s):
+    assert inspect(k8s, "snip-db")["Pod"] == "snip-db-0"

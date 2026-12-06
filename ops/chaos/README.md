@@ -27,6 +27,9 @@
 
 ### 1) 실험 환경 만들기 (처음 한 번, 운영 전환 뒤 · 팀 확인 뒤)
 
+API 입구는 Gateway(nginx)다. 처음이면 `bash ops/k8s/gateway/install.sh` 를 먼저 실행한다(클러스터에 한 번).
+실험 환경은 dev · prod 와 달리 **단일 DB · 캐시 없음 · 클릭 바로 저장**으로 둔다. 실험을 설계한 조건 그대로다 (`overlays/chaos/kustomization.yaml`).
+
 ```bash
 cd ops/k8s/app
 ss -ltn | grep -E ':5005 ' && echo "5005 를 이미 쓰는 중"   # 비어 있어야 한다

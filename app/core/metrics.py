@@ -63,6 +63,26 @@ CLICK_RECORD_FAILURES = Counter(
 )
 
 
+# 리다이렉트 캐시(app/core/cache.py) 결과. hit 비율로 캐시 효과를, error 로 Redis 장애를 본다.
+#   hit · miss · error(Redis 호출 실패) · skipped(실패 직후 Redis 를 건너뛴 요청)
+REDIRECT_CACHE = Counter(
+    "snip_redirect_cache_total",
+    "리다이렉트 캐시 조회 결과",
+    ["result"],
+    registry=REGISTRY,
+)
+
+
+# 클릭 Write-behind (app/services/click_queue.py).
+# fallback 은 큐에 넣지 못해 DB 에 바로 저장한 건수.
+CLICK_QUEUE = Counter(
+    "snip_click_queue_total",
+    "클릭 큐 적재 결과",
+    ["result"],
+    registry=REGISTRY,
+)
+
+
 # 요청 제한(#75)으로 429 를 준 요청. rate: 초당 한도 초과 / scan_block: 404 연속으로 차단된 IP
 RATE_LIMITED = Counter(
     "snip_rate_limited_total",

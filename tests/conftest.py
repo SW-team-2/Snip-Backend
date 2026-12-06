@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from app.api.summary import get_claude_client  # noqa: E402
-from app.core.db import get_db, get_session_factory  # noqa: E402
+from app.core.db import get_db, get_read_db, get_session_factory  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 
@@ -55,6 +55,7 @@ def db_session(session_factory):
 @pytest.fixture
 def client(db_session, session_factory):
     app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_read_db] = lambda: db_session
     # 백그라운드 작업(클릭 저장)도 같은 테스트 DB 를 쓰게 한다.
     app.dependency_overrides[get_session_factory] = lambda: session_factory
     try:
