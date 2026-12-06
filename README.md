@@ -116,8 +116,14 @@ uvicorn app.main:app --reload --port 8000
 참고:
 
 ```bash
-# 테스트 (앱)
+# 테스트 (앱): 인메모리 SQLite 로 빠르게
 pytest
+
+# 테스트 (앱, Postgres): Jenkins Test 단계와 같은 DB. 커밋 전에 권장 (#46)
+# 개발 DB(5432)와 별도인 테스트 전용 DB(5433). 데이터는 메모리에만 저장하고, 실행할 때마다 스키마를 새로 만든다.
+docker run -d --name snip-test-db -p 5433:5432 -e POSTGRES_USER=snip -e POSTGRES_PASSWORD=snip -e POSTGRES_DB=snip_test --tmpfs /var/lib/postgresql/data postgres:16
+TEST_DATABASE_URL=postgresql://snip:snip@localhost:5433/snip_test pytest
+docker rm -f snip-test-db   # 정리
 
 # 테스트 (Jenkins 실패 분석 스크립트, ci/ 에서 실행)
 cd ci && pip install -r requirements-dev.txt && python -m pytest -q
