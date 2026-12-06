@@ -118,6 +118,66 @@ def test_db_failure_keeps_events_pending_then_another_writer_reclaims(
     assert redis.xpending(STREAM, GROUP)["pending"] == 0
 
 
+def test_failed_batch_is_retried_by_same_writer_without_waiting_for_claim(
+    redis, writer, db_session, url, monkeypatch
+):
+    # DB 가 1초 만에 돌아와도 CLAIM_IDLE_MS(60초)를 기다리면 클릭이 그만큼 늦게 저장된다
+    # (2026-12-06 dev 측정: 81초). 같은 writer 가 다음 차례에 바로 다시 저장한다.
+    ClickQueue(redis).enqueue(row(url.id))
+
+    def broken(db, rows):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(click_writer, "insert_clicks", broken)
+    with pytest.raises(RuntimeError):
+        writer.step()
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1
+
+    monkeypatch.undo()  # DB 복구. CLAIM_IDLE_MS 는 기본값(60초) 그대로
+    writer.step()
+
+    assert len(clicks(db_session)) == 1
+    assert redis.xpending(STREAM, GROUP)["pending"] == 0
+    assert redis.xlen(STREAM) == 0
+
+
+def test_event_that_keeps_failing_does_not_block_new_events(
+    redis, writer, db_session, url, monkeypatch
+):
+    # DB 장애가 아니라 데이터 문제로 계속 실패하는 이벤트가 있어도, 그 재시도가 실패한 뒤에는
+    # RETRY_OWN_SECONDS 동안 새 이벤트를 처리한다 (큐 전체가 멈추지 않게).
+    real_insert = click_writer.insert_clicks
+
+    def insert(db, rows):
+        if any(r["referrer"] == "bad" for r in rows):
+            raise RuntimeError("bad row")
+        real_insert(db, rows)
+
+    monkeypatch.setattr(click_writer, "insert_clicks", insert)
+    queue = ClickQueue(redis)
+    queue.enqueue(row(url.id, referrer="bad"))
+    with pytest.raises(RuntimeError):
+        writer.step()  # 새 이벤트로 읽어 실패 → pending
+    queue.enqueue(row(url.id, referrer="naver.com"))
+    with pytest.raises(RuntimeError):
+        writer.step()  # 자기 pending 재시도 실패 → 잠시 쉰다
+    writer.step()  # 그동안 새 이벤트는 저장된다
+
+    assert [c.referrer for c in clicks(db_session)] == ["naver.com"]
+    assert redis.xpending(STREAM, GROUP)["pending"] == 1  # 실패한 것은 버리지 않고 남는다
+
+
+def test_pending_event_deleted_from_stream_is_acked_not_retried(redis, writer, db_session, url):
+    ClickQueue(redis).enqueue(row(url.id))
+    entry_id = redis.xreadgroup(GROUP, "w1", {STREAM: ">"}, count=10)[0][1][0][0]
+    redis.xdel(STREAM, entry_id)  # 내용 없이 pending 만 남은 상태
+
+    writer.step()
+
+    assert redis.xpending(STREAM, GROUP)["pending"] == 0
+    assert clicks(db_session) == []
+
+
 def test_invalid_event_is_dropped_without_blocking_others(redis, writer, db_session, url):
     redis.xadd(STREAM, {FIELD: "not-json"})
     ClickQueue(redis).enqueue(row(url.id))

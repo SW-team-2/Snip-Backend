@@ -172,10 +172,10 @@ Gateway 하나를 같이 쓰면 nginx 가 절반으로 줄지만, 개발 설정�
 | 단계 | 구성 | 만드는 법 | 보는 것 |
 | --- | --- | --- | --- |
 | ① 기준선 | 지금 그대로 (API 1, DB 1) | **`scale-out.sh dev` 전에** 측정 (2026-12-05 완료) | mixed 한계 약 210 RPS, RTO API 9.4초 · DB 2.4초 ([결과](../loadtest/reports/2026-12-05-baseline/README.md)) |
-| ② 로드 밸런서 + 수평 확장 | Gateway, API 4 (워커 4대) | `scale-out.sh dev` → `stage.sh lb` | API 처리 능력, Pod 별 분배 |
-| ③ + 읽기 캐시 | Redis Sentinel, cache-aside | `stage.sh cache` | 리다이렉트 조회 제거 효과, 적중률 |
-| ④ + Write-behind | 클릭 묶음 저장 | `stage.sh full` | 쓰기 병목 해소 효과, 큐 길이 |
-| ⑤ + DB 복제 | CloudNativePG, 통계 → replica | `migrate-db.sh dev` → `stage.sh full` | 통계 지연, **failover 시간(RTO) · 유실(RPO)** |
+| ② 로드 밸런서 + 수평 확장 | Gateway, API 4 (워커 4대) | `scale-out.sh dev` → `stage.sh lb` (2026-12-05 완료) | mixed 한계 약 771 RPS (3.7배), API Pod 장애 시 실패 1건 ([결과](../loadtest/reports/2026-12-05-lb/README.md)) |
+| ③ + 읽기 캐시 | Redis Sentinel, cache-aside | `stage.sh cache` (2026-12-05 완료) | mixed 한계 약 829 RPS (+8%), 리다이렉트 중간값 5.2 → 3.7ms, Redis 장애 시 실패 0건. 한계는 API Pod CPU ([결과](../loadtest/reports/2026-12-05-cache/README.md)) |
+| ④ + Write-behind | 클릭 묶음 저장 | `stage.sh full` (2026-12-06 완료) | mixed 한계 약 942 RPS (+14%), 같은 부하에서 API CPU −15% · DB CPU −25%, **DB 장애 중에도 리다이렉트 실패 0** ([결과](../loadtest/reports/2026-12-06-writebehind/README.md)) |
+| ⑤ + DB 복제 | CloudNativePG, 통계 → replica | `migrate-db.sh dev` → `stage.sh full` (**나중에 구현**) | 통계 지연, **failover 시간(RTO) · 유실(RPO)** |
 
 - `ops/k8s/app/stage.sh` 는 API 의 환경변수(`REDIS_SENTINELS`, `CLICK_WRITE_MODE`)로 기능을 켜고 끈다. `stage.sh seed` 는 측정 데이터를 다시 채우고 링크 캐시를 비운다.
 - 각 단계에서 `load`(초당 120, 10분)와 `stress`(한계 처리량)를 잰다. 핵심 비교값인 `stress`(mixed)는 **3번 돌려 중간값**, 나머지는 1번씩 잰다.

@@ -161,3 +161,12 @@ def test_db_pool_metrics_are_exposed():
 
     assert _sample(body, "snip_db_pool_connections_max") == MAX_CONCURRENT_REQUESTS
     assert "snip_db_pool_connections_in_use " in body
+
+
+def test_db_pool_defaults_keep_concurrency_limit_at_15():
+    # 부하 테스트 기준선 · 확장 단계 비교의 전제 (loadtest/README.md). 바꾸면 측정 조건이 달라진다.
+    from app.core.config import Settings
+
+    s = Settings(visitor_hash_salt="x")
+    assert (s.db_pool_size, s.db_max_overflow) == (5, 10)
+    assert MAX_CONCURRENT_REQUESTS == 15

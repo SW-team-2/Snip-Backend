@@ -8,6 +8,8 @@
 #                              ⑤ DB 복제는 migrate-db.sh dev 로 옮긴 뒤 full 로 잰다
 #   ./stage.sh seed [링크 수 클릭 수 쏠림] < loadtest/seed.sql
 #                              측정 데이터를 다시 채우고 링크 캐시를 비운다 (기본 10000 500000 3)
+#   ./stage.sh workers N       추가 실험: API Pod 마다 uvicorn worker N개 (1 이면 원래대로).
+#                              단계(lb · cache · full)와 따로 유지된다. Pod 당 DB 연결은 약 15 로 맞춘다
 #
 # ① 기준선(API 1, DB 1)은 이 스크립트로 만들 수 없다. scale-out.sh dev 를 돌리기 전에 잰다.
 #
@@ -41,8 +43,10 @@ redis_master() {  # Sentinel 이 알려 주는 현재 master Pod 이름 (Redis �
 }
 
 status() {
-  local sentinels mode read ready
+  local sentinels mode read ready workers pool over
   sentinels=$(api_env REDIS_SENTINELS); mode=$(api_env CLICK_WRITE_MODE); read=$(api_env DATABASE_READ_HOST)
+  workers=$(api_env WEB_CONCURRENCY); pool=$(api_env DB_POOL_SIZE); over=$(api_env DB_MAX_OVERFLOW)
+  workers=${workers:-1}; pool=${pool:-5}; over=${over:-10}
   ready=$(k get deploy/snip-api -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
   local stage=?
   if [[ -z $sentinels ]]; then stage="② lb"
@@ -61,6 +65,7 @@ API           $ready (준비/목표)
 클릭 저장     ${mode:-direct}
 DB            $db
 통계 읽기     ${read:-primary}
+uvicorn       Pod 당 worker ${workers}개 × DB 연결 $((pool + over)) = $((workers * (pool + over)))
 EOF
   local master; master=$(redis_master)
   [[ -n $master ]] && echo "클릭 큐 길이  $(k exec "$master" -c redis -- redis-cli xlen snip:clicks | tr -d '\r')"
@@ -100,11 +105,29 @@ seed() {
   log "완료. 캐시가 빈 상태입니다 (채워진 상태를 재려면 smoke 로 먼저 데워 주세요)."
 }
 
+# 추가 실험 (loadtest/README.md 8장): API 의 CPU 한계(uvicorn 프로세스 1개)를 없애 다음 병목을 본다.
+# worker 마다 DB 연결 풀이 따로 생기므로 Pod 당 연결 수(= 동시 처리 요청 수)를 약 15 로 맞춘다.
+# 그래야 바뀌는 것이 CPU 를 쓰는 프로세스 수뿐이고, DB 의 max_connections 도 넘지 않는다.
+workers() {
+  local n=${1:-}
+  [[ $n =~ ^[1-9]$ ]] || die "사용법: ./stage.sh workers <1~9>"
+  if (( n == 1 )); then
+    switch WEB_CONCURRENCY- DB_POOL_SIZE- DB_MAX_OVERFLOW-
+    return
+  fi
+  local pool=$(( 5 / n )) over
+  (( pool >= 1 )) || pool=1
+  over=$(( 15 / n - pool ))
+  (( over >= 1 )) || over=1
+  switch WEB_CONCURRENCY="$n" DB_POOL_SIZE="$pool" DB_MAX_OVERFLOW="$over"
+}
+
 case ${1:-} in
   status) status ;;
   lb)     switch REDIS_SENTINELS- CLICK_WRITE_MODE=direct ;;
   cache)  switch REDIS_SENTINELS=$SENTINELS CLICK_WRITE_MODE=direct ;;
   full)   switch REDIS_SENTINELS=$SENTINELS CLICK_WRITE_MODE=stream ;;
   seed)   shift; seed "$@" ;;
-  *) sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  workers) shift; workers "$@" ;;
+  *) sed -n '2,19p' "$SELF" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

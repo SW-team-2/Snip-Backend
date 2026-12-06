@@ -12,6 +12,11 @@ class Settings(BaseSettings):
     # 통계 API 만 쓴다. 계정 · DB 이름은 DATABASE_URL 과 같고 호스트만 바꾼다.
     # 비우면 primary 를 쓴다.
     database_read_host: str = ""
+    # DB 연결 풀 크기 (프로세스마다). 동시 처리 요청 제한(MAX_CONCURRENT_REQUESTS)은 이 둘의 합이다.
+    # 기본값은 SQLAlchemy 기본값과 같다. uvicorn worker 를 여러 개 띄울 때(WEB_CONCURRENCY) 줄여서
+    # Pod 하나가 여는 연결 수를 같게 유지한다 (ops/k8s/app/stage.sh workers).
+    db_pool_size: int = 5
+    db_max_overflow: int = 10
     short_base_url: str = "http://localhost:8000"
     # 주 단위로 교체하는 비밀값이므로 기본값을 두지 않는다.
     visitor_hash_salt: str

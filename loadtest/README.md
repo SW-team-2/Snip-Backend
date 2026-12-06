@@ -77,7 +77,7 @@ cd ~/Snip-Backend
 export BASE_URL=http://<팀서버IP>:8888
 
 ./loadtest/run.sh smoke baseline                 # 먼저 정상 동작 확인
-./loadtest/run.sh load baseline                  # 평소 트래픽 (mixed)
+RATE=120 ./loadtest/run.sh load baseline         # 평소 트래픽 (mixed, 초당 120. 기본값 50 이 아니라 120 으로 비교)
 ./loadtest/run.sh stress baseline                # 한계 처리량 (mixed)
 MIX=read  ./loadtest/run.sh stress baseline      # 읽기만의 한계
 MIX=write ./loadtest/run.sh stress baseline      # 쓰기만의 한계
@@ -146,9 +146,9 @@ kubectl -n snip-dev exec "$(kubectl -n snip-dev get pod -l cnpg.io/instanceRole=
 | 단계 | 만드는 법 | 라벨 | 추가로 볼 것 |
 | --- | --- | --- | --- |
 | ① 기준선 (API 1, DB 1) | **`scale-out.sh dev` 를 돌리기 전에** 지금 상태 그대로 (2026-12-05 측정 완료) | `baseline` | |
-| ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` | `lb` | Pod 별 요청 분배 |
-| ③ + 읽기 캐시 | `./stage.sh cache` | `cache` | 캐시 적중률 |
-| ④ + Write-behind | `./stage.sh full` | `writebehind` | 클릭 큐 길이 |
+| ② 로드 밸런서 + API 4 | `scale-out.sh dev` 후 `./stage.sh lb` (2026-12-05 측정 완료) | `lb` | Pod 별 요청 분배 |
+| ③ + 읽기 캐시 | `./stage.sh cache` (2026-12-05 측정 완료) | `cache` | 캐시 적중률 |
+| ④ + Write-behind | `./stage.sh full` (2026-12-06 측정 완료) | `writebehind` | 클릭 큐 길이 |
 | ⑤ + DB 복제 | `migrate-db.sh dev` 후 `./stage.sh full` | `replica` | 복제 지연, failover 시간 |
 
 ```bash
@@ -188,13 +188,15 @@ cd ~/Snip-Backend/ops/k8s/app
 | 단계 | 최대 RPS (stress, mixed) | 리다이렉트 p95 (load) | 통계 p95 (load) | 읽기 최대 RPS | 쓰기 최대 RPS | 에러율 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 기준선 (2026-12-05, k8s) | 약 210 | 7ms | 36ms | 약 215 | 약 175 | 0% |
-| ② + 로드밸런서 · API 4 | | | | | | |
-| ③ + 읽기 캐시 | | | | | | |
-| ④ + Write-behind | | | | | | |
-| ⑤ + DB 복제 | | | | | | |
+| ② + 로드밸런서 · API 4 (2026-12-05) | 약 771 | 7ms | 28ms | 약 771 | 약 688 | 0% |
+| ③ + 읽기 캐시 (2026-12-05) | 약 829 | 7ms | 30ms | 약 829 | 약 638 | 0% |
+| ④ + Write-behind (2026-12-06) | 약 942 | 7ms | 32ms | 약 967 | 약 542 | 0% |
+| ⑤ + DB 복제 | (나중에 구현) | | | | | |
 
 - 최대 RPS: `stress` 가 중단된 시점의 초당 요청 수. 끝까지 통과하면 `MAX_RATE` 를 올려서 다시 측정합니다.
-- 기준선의 원본 결과와 해석은 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) 에 있습니다. stress(mixed)는 3회 중간값입니다.
+- 원본 결과와 해석: 기준선 [`reports/2026-12-05-baseline/`](reports/2026-12-05-baseline/README.md) · ② [`reports/2026-12-05-lb/`](reports/2026-12-05-lb/README.md) · ③ [`reports/2026-12-05-cache/`](reports/2026-12-05-cache/README.md) · ④ [`reports/2026-12-06-writebehind/`](reports/2026-12-06-writebehind/README.md).
+- ② ~ ④의 한계는 **API Pod 마다 uvicorn 프로세스 1개의 CPU** 입니다 (③ · ④ 측정 중 서버 지표로 확인. DB · Redis · nginx 는 여유).
+  ④는 클릭 저장을 요청 밖으로 빼 API · DB CPU 를 줄였기 때문에 같은 한계에서 처리량이 늘었습니다. stress(mixed)는 3회 중간값입니다.
 - `results/` 는 커밋하지 않습니다. 발표·비교에 쓸 결과만 `reports/<날짜>-<단계>/` 로 옮겨 커밋합니다.
 
 ---
@@ -238,4 +240,56 @@ python3 loadtest/failover.py --target db  --label baseline   # DB Pod 강제 삭
 | --- | --- | --- | --- | --- | --- |
 | 기준선 | api | 9.3초 | 9.4초 | 0 | 0 |
 | 기준선 | db | 2.1초 | 2.4초 | 0 | 0 |
+| ② lb (API 4) | api | 2.1초 (실패 1건) | 0초 | 0 | 0 |
+| ③ cache | api | 0초 | 0초 | 0 | 0 |
+| ③ cache | redis | 0초 (최대 응답 110ms) | 0초 | 0 | 0 |
+| ④ writebehind | api | 0초 | 0초 | 0 | 0 |
+| ④ writebehind | redis | 0초 | 0초 | 0 | 0 |
+| ④ writebehind | db | **0초 (리다이렉트 실패 0)** | 1.4초 | 0 | 0 (81초 늦게 저장 2건) |
 
+
+---
+
+## 8. 추가 실험: API 병목을 없애면 (uvicorn worker 2개)
+
+② ~ ④의 한계는 **API Pod 마다 uvicorn 프로세스 1개의 CPU**였습니다 (③ · ④ 서버 지표). 그래서 DB 부담을 줄이는 ④ Write-behind 의 효과가
+처리량에는 +14% 로만 나타났습니다. 이 실험은 Pod 마다 프로세스를 2개 띄워 API 의 한계를 올린 뒤, **③과 ④를 다시 비교**합니다.
+병목이 DB 로 옮겨 가면 ④의 효과가 처리량에서 더 크게 보일 것으로 예상합니다.
+
+- 본 측정(6장 표)과 **조건이 다르므로** 결과는 이 장의 표에만 적습니다. 라벨은 `cache-w2`, `writebehind-w2`.
+- 바뀌는 것은 CPU 를 쓰는 프로세스 수뿐입니다. worker 마다 DB 연결 풀이 생기므로 `stage.sh workers` 가 풀을 줄여
+  **Pod 당 연결(= 동시 처리 요청) 수를 약 15 로 유지**합니다 (worker 2개 × 7 = 14).
+- `DB_POOL_SIZE` · `DB_MAX_OVERFLOW` 를 읽는 백엔드 이미지가 dev 에 배포된 뒤에 합니다. 그 전 이미지는 이 값을 무시해 worker 마다 15개를 엽니다.
+
+### 준비 (sogang004)
+
+```bash
+# 워커 노드의 CPU 수: 2 이상이어야 worker 2개가 실제로 나란히 돈다
+kubectl get nodes -o custom-columns=NAME:.metadata.name,CPU:.status.capacity.cpu
+# DB 연결 한도: API 4 × 14 + click-writer 2 × 15 = 최대 86 보다 커야 한다
+kubectl -n snip-dev exec snip-db-0 -c snip-db -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "show max_connections"'
+```
+
+### 순서
+
+```bash
+cd ~/Snip-Backend/ops/k8s/app
+./stage.sh cache && ./stage.sh workers 2     # ③ + worker 2개. status 의 마지막 줄: worker 2개 × DB 연결 7 = 14
+# 측정마다 seed → sogang012 에서 ./loadtest/run.sh stress cache-w2        (mixed 3회, 1회차는 monitor 로그와 함께)
+./stage.sh full                              # ④ + worker 2개 (workers 설정은 그대로 남는다)
+# 측정마다 seed → sogang012 에서 ./loadtest/run.sh stress writebehind-w2   (mixed 3회, 1회차는 monitor 로그와 함께)
+./stage.sh workers 1                         # 끝나면 원래대로 (④, worker 1개)
+```
+
+- monitor 로그는 5장의 명령 그대로 씁니다. **Pod CPU(`kubectl top`)는 정확**하지만, API 의 `/metrics` 는 요청을 받은 worker 하나의 값만 보여 줍니다
+  (`snip_db_pool_connections_in_use` 는 Pod 전체의 절반 정도). DB 쪽 판단은 DB CPU 와 `pg_stat_activity` 로 합니다.
+- 병목이 정말 DB 로 옮겨 갔는지 확인할 것: 한계 직전 API Pod CPU 가 2코어(2,000m)에 닿기 **전에** 멈추는지, DB CPU · `active` 연결이 ③ · ④보다 높은지.
+
+### 결과
+
+| 조건 | mixed 최대 RPS (3회 중간값) | 한계 직전 API CPU (Pod 당) | 한계 직전 DB CPU | 비고 |
+| --- | --- | --- | --- | --- |
+| ③ cache, worker 1 (본 측정) | 약 829 | 약 1,100 ~ 1,300m | 약 1,000 ~ 1,300m | 병목: API CPU |
+| ④ writebehind, worker 1 (본 측정) | 약 942 | 약 1,100m | 약 750 ~ 960m | 병목: API CPU |
+| ③ cache, worker 2 | | | | |
+| ④ writebehind, worker 2 | | | | |
