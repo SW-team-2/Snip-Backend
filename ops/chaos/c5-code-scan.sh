@@ -45,6 +45,7 @@ CODE_PREFIX=c5
 K6_IMAGE="${K6_IMAGE:-grafana/k6:2.3.0}"
 K6_NAME=snip-chaos-k6                            # cleanup.sh 정리 대상
 SCAN_STARTED=""
+LIMITED_AT_START=""                              # 대입 직전 snip_rate_limited_total (reason=값 ...)
 
 # ── k6 ──────────────────────────────────────────────────────────────
 
@@ -127,6 +128,7 @@ scan_start() {
   script="$RESULTS_DIR/$base.k6.js"
   k6_script >"$script"
   chmod 644 "$script"
+  LIMITED_AT_START=$(rate_limited_now)  # k6 가 첫 요청을 보내기 전에 기록
   # 호스트 네트워크로 API_URL(localhost:5005)에 그대로 요청한다. 결과 폴더를 마운트해 요약을 파일로 남긴다.
   docker run -d --name "$K6_NAME" --network host --user "$(id -u):$(id -g)" \
     -v "$RESULTS_DIR:/out" \
@@ -251,15 +253,26 @@ elif cmd == "report":
 PY
 }
 
-# 대입 시작부터 지금까지 요청 제한 지표 증가량 (reason 별)
-rate_limited_increase() {
-  [ -n "$SCAN_STARTED" ] || return 0
-  local window=$(($(date +%s) - SCAN_STARTED))
-  prom_query "sum by (reason) (increase(snip_rate_limited_total{job=\"snip-chaos-api\"}[${window}s]))" 2>/dev/null |
+# 지금 요청 제한 지표 값 (reason 별, 예: "rate=2 scan_block=8980")
+rate_limited_now() {
+  prom_query 'sum by (reason) (snip_rate_limited_total{job="snip-chaos-api"})' 2>/dev/null |
     python3 -c 'import json,sys
 try: r=json.load(sys.stdin)["data"]["result"]
 except Exception: r=[]
-print(", ".join("%s %.0f" % (x["metric"].get("reason", "?"), float(x["value"][1])) for x in r))' || true
+print(" ".join("%s=%.0f" % (x["metric"].get("reason", "?"), float(x["value"][1])) for x in r))' || true
+}
+
+# 대입 시작부터 지금까지 요청 제한 지표 증가량 (reason 별).
+# increase() 는 구간 끝을 추정으로 늘려 실제보다 크게 나온다(c5 after: 실제 8,980 → 9,107).
+# 그래서 대입 직전 값과 지금 값을 직접 뺀다. 대입 직전에 없던 reason 은 0 에서 시작한 것으로 본다.
+# 실험 중 Pod 가 재시작되면 카운터가 0 으로 돌아가 값이 틀어진다(c5 는 Pod 1개, 5분이라 해당 없음).
+rate_limited_increase() {
+  [ -n "$SCAN_STARTED" ] || return 0
+  python3 -c 'import sys
+a = dict(x.split("=") for x in sys.argv[1].split())
+b = dict(x.split("=") for x in sys.argv[2].split())
+print(", ".join("%s %d" % (k, int(b[k]) - int(a.get(k, 0))) for k in sorted(b)))' \
+    "$LIMITED_AT_START" "$(rate_limited_now)" || true
 }
 
 # ── 흐름 ────────────────────────────────────────────────────────────
