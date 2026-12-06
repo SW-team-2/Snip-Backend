@@ -69,6 +69,7 @@ info:
 
     ## 변경 이력
 
+    - 0.4.7 — 용어를 "링크 별명" 에서 "링크 이름" 으로 변경. `name` 검증 오류 문구도 "링크 이름은 50자 이하여야 합니다." 등으로 변경 (필드 · 규칙은 그대로)
     - 0.4.6 — 링크 별명 `name` 추가 (#110). `POST /api/links` 요청과 `Link` 응답(생성 · 목록 · 분석)에 `name`,
       별명 수정 `PATCH /api/links/{linkId}` 추가. 앞뒤 공백을 지운 뒤 50자 이하, null · 빈 문자열은 별명 없음
     - 0.4.5 — IP 별 요청 제한 추가 (#75). 초과 시 429 · `Retry-After`, `/api/*` 는 `RATE_LIMITED`.
@@ -85,7 +86,7 @@ info:
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.6
+  version: 0.4.7
 
 servers:
   - url: http://localhost:8000
@@ -226,9 +227,9 @@ paths:
   /api/links/{linkId}:
     patch:
       tags: [links]
-      summary: 링크 별명 수정
+      summary: 링크 이름 수정
       description: |
-        내 링크의 별명(`name`)을 바꾼다. `name` 이 null 이거나 빈 문자열(공백만 포함)이면 별명을 지운다.
+        내 링크의 링크 이름(`name`)을 바꾼다. `name` 이 null 이거나 빈 문자열(공백만 포함)이면 링크 이름을 지운다.
         삭제된 링크는 404 를 준다 (남의 링크·없는 링크와 구분하지 않음).
       operationId: updateLink
       parameters:
@@ -652,9 +653,9 @@ components:
           maxLength: 50
           example: "인스타 프로필 링크"
           description: |
-            링크 별명. 앞뒤 공백을 지운 뒤 50자 이하이며, 저장 · 응답 값도 공백을 지운 값이다.
+            링크 이름. 앞뒤 공백을 지운 뒤 50자 이하이며, 저장 · 응답 값도 공백을 지운 값이다.
             길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 50자를 넘어도 받는다.
-            null · 빈 문자열(공백만 포함)이면 별명 없음(null 로 저장). 50자 초과 · 제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
+            null · 빈 문자열(공백만 포함)이면 이름 없음(null 로 저장). 50자 초과 · 제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
 
     LinkUpdateRequest:
       type: object
@@ -667,10 +668,10 @@ components:
           maxLength: 50
           example: "인스타 프로필 링크"
           description: |
-            링크 별명. 앞뒤 공백을 지운 뒤 50자 이하이며, 저장 · 응답 값도 공백을 지운 값이다.
+            링크 이름. 앞뒤 공백을 지운 뒤 50자 이하이며, 저장 · 응답 값도 공백을 지운 값이다.
             길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 50자를 넘어도 받는다.
-            null · 빈 문자열(공백만 포함)이면 별명 없음(null 로 저장). 50자 초과 · 제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
-            별명을 지우려면 null 을 보낸다.
+            null · 빈 문자열(공백만 포함)이면 이름 없음(null 로 저장). 50자 초과 · 제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
+            링크 이름을 지우려면 null 을 보낸다.
 
     Link:
       type: object
@@ -687,7 +688,7 @@ components:
         name:
           type: string
           nullable: true
-          description: 링크 별명 (0.4.6). 없으면 null
+          description: 링크 이름 (0.4.6). 없으면 null
           example: "인스타 프로필 링크"
         shortUrl:
           type: string

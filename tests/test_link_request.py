@@ -229,7 +229,7 @@ def test_invalid_expires_at_format_422():
     assert res.json()["error"]["field"] == "expiresAt"
 
 
-# --- 6. name (링크 별명) → 422 VALIDATION_ERROR (#110) ---------------------
+# --- 6. name (링크 이름) → 422 VALIDATION_ERROR (#110) ---------------------
 
 
 def test_name_is_trimmed():
@@ -254,7 +254,7 @@ def test_name_length_boundary():
         post(originalUrl=URL, name="가" * 51),
         422,
         "VALIDATION_ERROR",
-        "별명은 50자 이하여야 합니다.",
+        "링크 이름은 50자 이하여야 합니다.",
         "name",
     )
 
@@ -265,7 +265,7 @@ def test_name_with_control_char_422(name):
         post(originalUrl=URL, name=name),
         422,
         "VALIDATION_ERROR",
-        "별명에 사용할 수 없는 문자가 있습니다.",
+        "링크 이름에 사용할 수 없는 문자가 있습니다.",
         "name",
     )
 
