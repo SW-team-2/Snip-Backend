@@ -1,6 +1,6 @@
-"""PATCH /api/links/{linkId}: 링크 별명 수정 (#110).
+"""PATCH /api/links/{linkId}: 링크 이름 수정 (#110).
 
-별명 검증 규칙은 test_link_request.py 에서 다룬다.
+이름 검증 규칙은 test_link_request.py 에서 다룬다.
 """
 
 from datetime import UTC, datetime
@@ -76,17 +76,17 @@ def test_update_name_returns_link(client, db_session, me):
 
 
 def test_update_replaces_existing_name(client, db_session, me):
-    url = make_url(db_session, me, name="예전 별명")
+    url = make_url(db_session, me, name="예전 이름")
 
-    res = patch(client, me, url.id, {"name": "새 별명"})
+    res = patch(client, me, url.id, {"name": "새 이름"})
 
-    assert res.json()["data"]["name"] == "새 별명"
-    assert saved_name(db_session, url) == "새 별명"
+    assert res.json()["data"]["name"] == "새 이름"
+    assert saved_name(db_session, url) == "새 이름"
 
 
 @pytest.mark.parametrize("name", [None, "", "   "])
 def test_empty_name_removes_name(client, db_session, me, name):
-    url = make_url(db_session, me, name="지울 별명")
+    url = make_url(db_session, me, name="지울 이름")
 
     res = patch(client, me, url.id, {"name": name})
 
@@ -109,7 +109,7 @@ def test_update_keeps_other_fields(client, db_session, me):
     url.expires_at = datetime(2099, 1, 1)
     db_session.commit()
 
-    patch(client, me, url.id, {"name": "별명"})
+    patch(client, me, url.id, {"name": "이름"})
 
     db_session.expire_all()
     row = db_session.get(Url, url.id)
@@ -123,7 +123,7 @@ def test_update_keeps_other_fields(client, db_session, me):
 def test_requires_user_header(client, db_session, me):
     url = make_url(db_session, me)
 
-    res = patch(client, None, url.id, {"name": "별명"})
+    res = patch(client, None, url.id, {"name": "이름"})
 
     assert res.status_code == 401
     assert res.json() == USER_REQUIRED
@@ -131,18 +131,18 @@ def test_requires_user_header(client, db_session, me):
 
 
 def test_cannot_update_others_link(client, db_session, me, other):
-    url = make_url(db_session, other, name="남의 별명")
+    url = make_url(db_session, other, name="남의 이름")
 
     res = patch(client, me, url.id, {"name": "바꿈"})
 
     # 403 이 아니라 404: 다른 사람 링크의 존재 여부를 노출하지 않는다.
     assert res.status_code == 404
     assert res.json() == LINK_NOT_FOUND
-    assert saved_name(db_session, url) == "남의 별명"
+    assert saved_name(db_session, url) == "남의 이름"
 
 
 def test_unknown_link_404(client, me):
-    res = patch(client, me, 999999, {"name": "별명"})
+    res = patch(client, me, 999999, {"name": "이름"})
 
     assert res.status_code == 404
     assert res.json() == LINK_NOT_FOUND
@@ -151,7 +151,7 @@ def test_unknown_link_404(client, me):
 def test_deleted_link_404(client, db_session, me):
     url = make_url(db_session, me, deleted_at=datetime.now(UTC).replace(tzinfo=None))
 
-    res = patch(client, me, url.id, {"name": "별명"})
+    res = patch(client, me, url.id, {"name": "이름"})
 
     assert res.status_code == 404
     assert res.json() == LINK_NOT_FOUND
@@ -167,7 +167,7 @@ def test_name_too_long_422(client, db_session, me):
     assert res.json() == {
         "error": {
             "code": "VALIDATION_ERROR",
-            "message": "별명은 50자 이하여야 합니다.",
+            "message": "링크 이름은 50자 이하여야 합니다.",
             "field": "name",
         }
     }
@@ -175,7 +175,7 @@ def test_name_too_long_422(client, db_session, me):
 
 
 def test_missing_name_422(client, db_session, me):
-    # name 을 빠뜨린 요청은 별명 삭제로 보지 않는다. 지우려면 null 을 보낸다.
+    # name 을 빠뜨린 요청은 링크 이름 삭제로 보지 않는다. 지우려면 null 을 보낸다.
     url = make_url(db_session, me, name="그대로")
 
     res = patch(client, me, url.id, {})

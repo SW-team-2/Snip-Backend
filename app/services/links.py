@@ -89,7 +89,7 @@ def delete_link(db: Session, url: Url) -> None:
 
 
 def update_link_name(db: Session, url: Url, name: str | None) -> None:
-    """링크 별명을 바꾼다. None 이면 별명을 지운다."""
+    """링크 이름을 바꾼다. None 이면 링크 이름을 지운다."""
     url.name = name
     db.commit()
 

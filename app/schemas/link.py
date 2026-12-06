@@ -26,23 +26,23 @@ def _invalid_url(message: str):
 
 
 def _normalize_link_name(value: str | None) -> str | None:
-    """링크 별명: 앞뒤 공백을 지우고, 비면 None(별명 없음)."""
+    """링크 이름: 앞뒤 공백을 지우고, 비면 None(이름 없음)."""
     if value is None:
         return None
     value = value.strip()
     if not value:
         return None
     if len(value) > LINK_NAME_MAX_LENGTH:
-        raise user_message_error(f"별명은 {LINK_NAME_MAX_LENGTH}자 이하여야 합니다.")
+        raise user_message_error(f"링크 이름은 {LINK_NAME_MAX_LENGTH}자 이하여야 합니다.")
     if has_control_char(value):
-        raise user_message_error("별명에 사용할 수 없는 문자가 있습니다.")
+        raise user_message_error("링크 이름에 사용할 수 없는 문자가 있습니다.")
     return value
 
 
 # 길이 제한은 한국어 메시지를 내기 위해 검증기에서 직접 검사하고, 문서에만 표기한다.
 _LINK_NAME_DESCRIPTION = (
-    f"링크 별명. 앞뒤 공백을 지운 뒤 {LINK_NAME_MAX_LENGTH}자 이하. "
-    "null · 빈 문자열(공백만 포함)이면 별명 없음."
+    f"링크 이름. 앞뒤 공백을 지운 뒤 {LINK_NAME_MAX_LENGTH}자 이하. "
+    "null · 빈 문자열(공백만 포함)이면 이름 없음."
 )
 
 
@@ -119,11 +119,11 @@ class LinkCreateRequest(CamelModel):
 
 
 class LinkUpdateRequest(CamelModel):
-    """PATCH /api/links/{linkId}. 지금은 별명만 바꾼다."""
+    """PATCH /api/links/{linkId}. 지금은 링크 이름만 바꾼다."""
 
     name: str | None = Field(
         json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
-        description=_LINK_NAME_DESCRIPTION + " 별명을 지우려면 null 을 보낸다.",
+        description=_LINK_NAME_DESCRIPTION + " 링크 이름을 지우려면 null 을 보낸다.",
         examples=["인스타 프로필 링크"],
     )
 
@@ -139,7 +139,7 @@ LinkStatus = Literal["active", "expired"]
 class Link(CamelModel):
     id: int = Field(description="DB PK. `/api/links/{linkId}/...` 경로에 사용")
     code: str = Field(description="단축 코드. 리다이렉트 경로에 사용")
-    name: str | None = Field(description="링크 별명. 없으면 null")
+    name: str | None = Field(description="링크 이름. 없으면 null")
     short_url: str
     original_url: str
     created_at: UtcDatetime
