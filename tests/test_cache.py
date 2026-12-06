@@ -1,6 +1,6 @@
 """리다이렉트 캐시: 적중 시 DB 를 조회하지 않음, 삭제 즉시 반영, Redis 장애 시 DB 로 계속 동작."""
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import event
@@ -154,6 +154,33 @@ def test_delete_invalidates_cache_immediately(cached_client, redis, make_url, us
     assert res.status_code == 204
     assert KEY_PREFIX + "sogang" not in redis.data
     assert get(cached_client, "/sogang").status_code == 410
+
+
+def test_patch_expiry_invalidates_cache(cached_client, redis, make_url, user):
+    # 만료된 링크(410)를 연장하면 캐시를 비워 바로 302 가 된다 (#123).
+    now = datetime.now(UTC).replace(tzinfo=None)
+    url = make_url(expires_at=now - timedelta(days=1))
+    assert get(cached_client, "/sogang").status_code == 410
+
+    future = (now + timedelta(days=1)).isoformat() + "Z"
+    res = cached_client.patch(
+        f"/api/links/{url.id}", json={"expiresAt": future}, headers={"X-User-Id": str(user.id)}
+    )
+
+    assert res.status_code == 200
+    assert KEY_PREFIX + "sogang" not in redis.data
+    assert get(cached_client, "/sogang").status_code == 302
+
+
+def test_patch_name_only_keeps_cache(cached_client, redis, make_url, user):
+    url = make_url()
+    assert get(cached_client, "/sogang").status_code == 302
+
+    cached_client.patch(
+        f"/api/links/{url.id}", json={"name": "이름"}, headers={"X-User-Id": str(user.id)}
+    )
+
+    assert KEY_PREFIX + "sogang" in redis.data
 
 
 def test_cached_link_expires_on_time(cached_client, make_url):

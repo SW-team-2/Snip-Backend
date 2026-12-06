@@ -1,9 +1,9 @@
-"""PATCH /api/links/{linkId}: 링크 이름 수정 (#110).
+"""PATCH /api/links/{linkId}: 링크 이름 (#110) · 만료 시각 (#123) 수정.
 
 이름 검증 규칙은 test_link_request.py 에서 다룬다.
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -57,6 +57,20 @@ def patch(client, user, link_id, body):
 def saved_name(db_session, url):
     db_session.expire_all()
     return db_session.get(Url, url.id).name
+
+
+def saved_expiry(db_session, url):
+    db_session.expire_all()
+    return db_session.get(Url, url.id).expires_at
+
+
+def utc_naive(delta):
+    """DB 에 저장되는 형태: 시간대 없는 UTC."""
+    return (datetime.now(UTC) + delta).replace(tzinfo=None, microsecond=0)
+
+
+def iso(value):
+    return value.isoformat() + "Z"
 
 
 # --- 성공 --------------------------------------------------------------------
@@ -174,14 +188,120 @@ def test_name_too_long_422(client, db_session, me):
     assert saved_name(db_session, url) == "그대로"
 
 
-def test_missing_name_422(client, db_session, me):
-    # name 을 빠뜨린 요청은 링크 이름 삭제로 보지 않는다. 지우려면 null 을 보낸다.
+def test_empty_body_422(client, db_session, me):
+    # 아무 필드도 없으면 지우기로 보지 않는다. 지우려면 null 을 보낸다.
     url = make_url(db_session, me, name="그대로")
 
     res = patch(client, me, url.id, {})
 
     assert res.status_code == 422
-    assert res.json()["error"]["field"] == "name"
+    assert res.json() == {
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "바꿀 항목(name 또는 expiresAt)을 보내 주세요.",
+            "field": None,
+        }
+    }
+    assert saved_name(db_session, url) == "그대로"
+
+
+# --- 만료 시각 (#123) ----------------------------------------------------------
+def test_set_expiry(client, db_session, me):
+    url = make_url(db_session, me)
+    expires = utc_naive(timedelta(days=7))
+
+    res = patch(client, me, url.id, {"expiresAt": iso(expires)})
+
+    assert res.status_code == 200
+    data = res.json()["data"]
+    assert data["expiresAt"] == iso(expires)
+    assert data["status"] == "active"
+    assert saved_expiry(db_session, url) == expires
+
+
+def test_expiry_with_timezone_is_saved_as_utc(client, db_session, me):
+    url = make_url(db_session, me)
+    expires = utc_naive(timedelta(days=1))
+    kst = (expires + timedelta(hours=9)).isoformat() + "+09:00"
+
+    res = patch(client, me, url.id, {"expiresAt": kst})
+
+    assert res.json()["data"]["expiresAt"] == iso(expires)
+    assert saved_expiry(db_session, url) == expires
+
+
+def test_null_expiry_removes_expiry(client, db_session, me):
+    url = make_url(db_session, me)
+    url.expires_at = utc_naive(timedelta(days=1))
+    db_session.commit()
+
+    res = patch(client, me, url.id, {"expiresAt": None})
+
+    assert res.status_code == 200
+    assert res.json()["data"]["expiresAt"] is None
+    assert saved_expiry(db_session, url) is None
+
+
+def test_expired_link_can_be_extended(client, db_session, me):
+    url = make_url(db_session, me)
+    url.expires_at = utc_naive(-timedelta(days=1))
+    db_session.commit()
+    before = client.get("/api/links", headers={"X-User-Id": str(me.id)}).json()
+    assert before["data"]["items"][0]["status"] == "expired"
+
+    res = patch(client, me, url.id, {"expiresAt": iso(utc_naive(timedelta(days=30)))})
+
+    assert res.status_code == 200
+    assert res.json()["data"]["status"] == "active"
+
+
+@pytest.mark.parametrize("delta", [timedelta(0), -timedelta(minutes=1)])
+def test_past_expiry_422(client, db_session, me, delta):
+    url = make_url(db_session, me)
+    url.expires_at = datetime(2099, 1, 1)
+    db_session.commit()
+
+    res = patch(client, me, url.id, {"expiresAt": iso(utc_naive(delta))})
+
+    assert res.status_code == 422
+    assert res.json() == {
+        "error": {
+            "code": "VALIDATION_ERROR",
+            "message": "만료 시각은 현재 이후여야 합니다.",
+            "field": "expiresAt",
+        }
+    }
+    assert saved_expiry(db_session, url) == datetime(2099, 1, 1)
+
+
+def test_expiry_only_keeps_name(client, db_session, me):
+    url = make_url(db_session, me, name="그대로")
+
+    res = patch(client, me, url.id, {"expiresAt": iso(utc_naive(timedelta(days=1)))})
+
+    assert res.json()["data"]["name"] == "그대로"
+    assert saved_name(db_session, url) == "그대로"
+
+
+def test_name_and_expiry_together(client, db_session, me):
+    url = make_url(db_session, me)
+    expires = utc_naive(timedelta(days=1))
+
+    res = patch(client, me, url.id, {"name": "둘 다", "expiresAt": iso(expires)})
+
+    assert res.json()["data"]["name"] == "둘 다"
+    assert saved_name(db_session, url) == "둘 다"
+    assert saved_expiry(db_session, url) == expires
+
+
+def test_invalid_expiry_does_not_change_name(client, db_session, me):
+    # 한 필드라도 틀리면 아무것도 바꾸지 않는다.
+    url = make_url(db_session, me, name="그대로")
+
+    res = patch(client, me, url.id, {"name": "바꿈", "expiresAt": "not-a-date"})
+
+    assert res.status_code == 422
+    assert res.json()["error"]["field"] == "expiresAt"
     assert saved_name(db_session, url) == "그대로"
 
 

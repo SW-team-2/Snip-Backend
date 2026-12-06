@@ -51,15 +51,20 @@ def list_links(
 @router.patch(
     "/{linkId}",
     response_model=DataResponse[Link],
-    summary="링크 이름 수정",
+    summary="링크 이름 · 만료 시각 수정",
     responses={
         401: {"description": "X-User-Id 헤더 없음 또는 알 수 없는 사용자"},
         404: {"description": "존재하지 않거나, 내 소유가 아니거나, 삭제된 링크"},
     },
 )
-def update_link(body: LinkUpdateRequest, link: OwnedLink, db: DbSession):
-    """링크 이름을 바꾼다. name 이 null · 빈 문자열이면 링크 이름을 지운다."""
-    link_service.update_link_name(db, link, body.name)
+def update_link(body: LinkUpdateRequest, link: OwnedLink, db: DbSession, cache: LinkCacheDep):
+    """보낸 필드만 바꾼다. 생략한 필드는 그대로 둔다.
+
+    name 이 null · 빈 문자열이면 이름을, expiresAt 이 null 이면 만료를 지운다.
+    만료된 링크도 연장할 수 있다. 만료를 바꾸면 리다이렉트 캐시를 비워 바로 반영한다.
+    """
+    if link_service.update_link(db, link, body) and cache:
+        cache.invalidate(link.code)
     return DataResponse(data=link_service.to_link(link, link_service.count_clicks(db, link)))
 
 
