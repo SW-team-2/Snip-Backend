@@ -4,10 +4,10 @@
 
 | 컨테이너 | 역할 | 접근 |
 | --- | --- | --- |
-| `snip-prometheus` | 호스트 `:8000/metrics` 수집(15초, `instance` 라벨은 `snip-api:8000` 유지), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
+| `snip-prometheus` | snip-prod · snip-dev 의 API Pod 마다 `/metrics` 수집(15초, 쿠버네티스 API 경유, [수평 확장 후](#수평-확장-후-pod-마다-수집)), 알림 규칙 평가, 15일 보존 | 내부 `:9090` |
 | `snip-alertmanager` | 알림 묶기·반복 제어 후 AI 에이전트로 전송 (에이전트 전달 실패 알림만 Discord webhook 으로) | 내부 `:9093` |
 | `snip-loki` | 로그 저장, 15일 보존 | 내부 `:3100` |
-| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 전환 후 `/var/log/pods`). 앱 트레이스(OTLP)를 받아 Tempo 로 전달 | 내부 `:12345`, 트레이스 수신 `172.17.0.1:4318` (서버 안에서만) |
+| `snip-alloy` | `snip-api`, `snip-db` 로그만 Loki 로 전송 (Docker 로그 + k8s 는 API 로 모든 노드의 Pod 로그). 앱 트레이스(OTLP)를 받아 Tempo 로 전달 | 내부 `:12345`, 트레이스 수신 `172.17.0.1:4318` (서버 안에서만) |
 | `snip-tempo` | 분산 트레이스 저장 (Tempo 3, 7일 보존) | 내부 `:3200` |
 | `snip-grafana` | 대시보드 **Snip / Snip API (운영)** | 호스트 `:3000` |
 | `snip-ops-mcp` | AI 장애 분석용 MCP 서버 (읽기 전용 도구 4종, Bearer 토큰). [mcp/README.md](mcp/README.md) | 내부 `:8000` |
@@ -34,13 +34,15 @@ snip-api ──(host :8000)───▶ snip-prometheus ──▶ snip-alertmana
 요청 하나가 API · DB 쿼리 · Claude API 호출에서 각각 얼마나 걸렸는지 본다.
 
 ```
-snip-api Pod ──OTLP/HTTP──▶ 172.17.0.1:4318 (snip-alloy) ──OTLP/gRPC──▶ snip-tempo:4317 ◀── Grafana
+snip-api Pod (sogang004)        ──OTLP/HTTP──▶ 172.17.0.1:4318    ┐
+snip-api Pod (워커 011·013·014·015) ──OTLP/HTTP──▶ 163.239.77.77:4318 ┴▶ snip-alloy ──OTLP/gRPC──▶ snip-tempo:4317 ◀── Grafana
 ```
 
 - **앱**: `OTEL_EXPORTER_OTLP_ENDPOINT` 가 있을 때만 켜진다 (`app/core/tracing.py`). FastAPI 요청, SQLAlchemy 쿼리, anthropic SDK 호출이 span 이 된다. `/healthz`, `/metrics` 는 남기지 않는다. 트레이스는 들어온 요청에서만 시작하므로, 요청 밖의 쿼리(readinessProbe 의 DB 확인 등)는 남지 않는다.
 - **방문자 IP 는 남기지 않는다**: span 의 접속 주소 속성(`net.peer.ip`, `client.address` 등)은 앱에서 내보내기 전에 지운다.
 - **요청 ID · 로그 연결**: 서버 span 에 `snip.request_id`(응답 헤더 `X-Request-Id` 값)가 붙고, 요청 중에 남긴 로그 JSON 에는 `trace_id` 가 붙는다.
-- **Alloy 수신 포트**는 Docker 브리지 주소(`docker0`, 기본 `172.17.0.1`)에만 연다. 같은 서버의 Pod 는 닿고, 서버 밖(학교망)에서는 닿지 않는다. 주소를 바꾸려면 `.env` 에 `OTLP_BIND_ADDR=...`.
+- **Alloy 수신 포트**는 기본으로 Docker 브리지 주소(`docker0`, `172.17.0.1`)에만 연다. 같은 서버의 Pod 만 닿는다.
+  워커 노드에 API Pod 가 뜨면(2026-12 확장 이후) 아래 **"워커 노드의 Pod 에서 보내기"** 로 노드 IP 에도 연다.
 
 ### 켜기 (팀 서버, 최초 1회)
 
@@ -67,6 +69,40 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
 
 끄려면 그 줄을 지우고 다시 배포한다. 앱은 수집 서버가 죽어도 요청을 기다리지 않는다 (별도 스레드가 모아 보내고, 넘치면 버린다).
 
+### 워커 노드의 Pod 에서 보내기
+
+워커 노드(sogang011 · 013 · 014 · 015)의 Pod 는 sogang004 의 `172.17.0.1` 에 닿지 않는다. 노드 IP(`163.239.77.77`)로 보낸다.
+Docker 가 연 포트는 **ufw 를 거치지 않으므로** 그냥 열면 학교망 전체에서 닿는다. 그래서 **방화벽을 먼저** 넣는다.
+
+```bash
+# 1) 방화벽: eth0 으로 들어오는 4318 은 쿠버네티스 노드 IP 만 통과 (DOCKER-USER 체인, sudo 를 묻는다)
+bash ~/Snip-Backend/ops/monitoring/otlp-firewall.sh
+bash ~/Snip-Backend/ops/monitoring/otlp-firewall.sh status     # 노드 수만큼 RETURN + DROP 1줄
+
+# 2) 모든 주소에 열기 (172.17.0.1 도 계속 열려 있어 기존 Pod 는 그대로 보낸다)
+cd ~/snip-monitoring
+grep -q '^OTLP_BIND_ADDR=' .env 2>/dev/null && sed -i 's/^OTLP_BIND_ADDR=.*/OTLP_BIND_ADDR=0.0.0.0/' .env || echo 'OTLP_BIND_ADDR=0.0.0.0' >> .env
+docker compose up -d alloy
+docker compose port alloy 4318                                  # 0.0.0.0:4318
+
+# 3) 확인: 워커 노드의 Pod 에서는 닿고(응답 코드), 노드가 아닌 서버(sogang012)에서는 시간 초과
+POD=$(kubectl -n snip-dev get pod -l app.kubernetes.io/name=snip-api -o jsonpath='{.items[0].metadata.name}')
+kubectl -n snip-dev exec "$POD" -c snip-api -- python -c \
+  "import urllib.request as u; print(u.urlopen(u.Request('http://163.239.77.77:4318/v1/traces', data=b'{}', headers={'Content-Type': 'application/json'}), timeout=5).status)"
+# sogang012 에서: curl -m 5 -s -o /dev/null -w '%{http_code}\n' http://163.239.77.77:4318/v1/traces   → 000 (막힘)
+```
+
+4) Jenkins Credentials 의 `.env` 에서 주소를 바꾸고 다시 배포한다. dev(`snip-backend-env-dev`)부터, prod(`snip-backend-env`)는 prod 를 확장할 때.
+
+```
+OTEL_EXPORTER_OTLP_ENDPOINT=http://163.239.77.77:4318
+```
+
+- **재부팅하면 방화벽 규칙이 사라진다.** 서버를 다시 켠 뒤 `otlp-firewall.sh status` 로 확인하고 없으면 1) 을 다시 실행한다.
+  규칙 없이 `0.0.0.0` 으로 열려 있으면 학교망에서 4318 에 닿는다 (트레이스를 넣을 수만 있고 읽을 수는 없다).
+- 노드를 더하거나 빼면 1) 을 다시 실행한다 (노드 IP 를 `kubectl get nodes` 에서 읽는다).
+- 되돌리기: `otlp-firewall.sh remove` → `.env` 의 `OTLP_BIND_ADDR` 줄 삭제 → `docker compose up -d alloy`.
+
 ### Grafana 에서 보기
 
 **대시보드 Snip / Snip API (운영)**에서 **경로별 응답 시간 (p50 / p95)** 바로 아래 **트레이스 (Tempo, 운영)** 구역. 지표로 언제 · 어느 API 가 느린지 보고, 바로 아래에서 그 요청의 원인 구간을 연다:
@@ -88,7 +124,8 @@ OTEL_EXPORTER_OTLP_ENDPOINT=http://172.17.0.1:4318
 
 | 증상 | 확인 |
 | --- | --- |
-| 3) 이 시간 초과 | `docker compose port alloy 4318` 이 `172.17.0.1:4318` 인지, `ip -4 addr show docker0` 주소가 172.17.0.1 인지 |
+| 3) 이 시간 초과 | `docker compose port alloy 4318` 이 `172.17.0.1:4318`(또는 `0.0.0.0:4318`)인지, `ip -4 addr show docker0` 주소가 172.17.0.1 인지 |
+| 워커 노드 Pod 에서만 시간 초과 | `otlp-firewall.sh status` 에 그 노드 IP 가 있는지, `OTLP_BIND_ADDR=0.0.0.0` 으로 alloy 를 다시 만들었는지 |
 | 트레이스가 없다 | API 로그에 `트레이스 수집 켜짐` 이 있는지 (`kubectl -n snip-prod logs deploy/snip-api -c snip-api \| grep 트레이스`), `docker logs snip-alloy` 에 export 오류가 있는지 |
 | Grafana 에 Tempo 가 없다 | `grafana` 를 `--force-recreate` 로 다시 만들었는지 (데이터소스는 시작할 때 읽는다) |
 
@@ -298,3 +335,28 @@ docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertma
 ## 이후 작업
 
 - 장애 시나리오 시연과 운영 문서 (#31)
+
+## 수평 확장 후: Pod 마다 수집
+API Pod 가 여러 노드에 흩어지면 NodePort(8000) 한 곳으로는 지표가 섞이고, `/var/log/pods`에는 팀 서버 노드 Pod 로그만 있습니다.
+그래서 Prometheus 와 Alloy 가 **쿠버네티스 API 서버를 거쳐** Pod 마다 수집합니다. Loki·Pod 포트를 다른 서버에 열지 않습니다.
+
+| 대상 | 방법 | 라벨 |
+| --- | --- | --- |
+| 지표 (`job="snip-api"`) | Pod 목록을 API 로 찾고, `pods/<pod>:8000/proxy/metrics` 로 수집 | `instance`·`pod`=Pod 이름, `node` |
+| 로그 (`container="snip-api"`) | `loki.source.kubernetes` 로 API 의 pods/log 를 읽음 | `pod` 추가 |
+
+- 같은 방식으로 `snip-click-writer`(클릭 큐 길이 · 저장 실패)와 `snip-db`(CloudNativePG, 복제 지연)도 수집합니다. 경보: `SnipClickBacklog`, `SnipDbReplicationLag`.
+- 개발 환경(snip-dev)도 수집합니다(부하 테스트 측정용). job 이름 끝에 `-dev` 가 붙어(`snip-api-dev` 등) 운영 경보 · 대시보드 · MCP 에 섞이지 않습니다. 권한은 `rbac.yaml` 의 snip-dev Role 입니다 (바꾼 뒤 `kubectl apply -f rbac.yaml`).
+- 로그: DB 복제 후 PostgreSQL 컨테이너 이름은 `postgres` 지만 기존처럼 `container="snip-db"` 로 남깁니다. click-writer 로그는 `container="click-writer"`.
+- 기존 규칙·대시보드·MCP 쿼리는 `sum` 으로 합치므로 그대로 동작합니다. `SnipApiDown`은 "모든 Pod 수집 실패 또는 Pod 없음"으로 바꿨습니다.
+- `instance` 값이 Pod 이름으로 바뀌어 이전 시리즈(`snip-api:8000`)와는 이어지지 않습니다.
+
+적용 순서 (팀 서버):
+```bash
+kubectl apply -f ~/Snip-Backend/ops/k8s/ops-access/rbac.yaml
+~/Snip-Backend/ops/k8s/ops-access/make-credentials.sh        # secrets/k8s_prometheus_token, k8s_alloy_token 추가
+# 레포의 ops/monitoring 을 ~/snip-monitoring 으로 다시 복사한 뒤
+docker run --rm -v "$PWD/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.5.0 check config /etc/prometheus/prometheus.yml
+docker compose up -d prometheus alloy      # 새 마운트 때문에 restart 가 아니라 up
+# 확인: Prometheus Targets 의 snip-api 에 Pod 수만큼 UP, Grafana Explore 에서 {container="snip-api"} 에 pod 라벨
+```

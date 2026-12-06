@@ -31,6 +31,8 @@ HISTORY="$DEPLOY_DIR/deploy-history.jsonl"
 ENV_FILE="$DEPLOY_DIR/.env"
 LOCK_FILE="$DEPLOY_DIR/.deploy.lock"
 HEALTH_RETRIES="${HEALTH_RETRIES:-15}"   # 2초 간격 (Jenkins 배포와 같은 30초)
+# k8s 롤아웃 대기. API Pod 4개를 하나씩 교체하므로(새 Pod Ready → 기존 Pod 종료) 넉넉히 둔다.
+K8S_ROLLOUT_TIMEOUT="${K8S_ROLLOUT_TIMEOUT:-420s}"
 LOCK_WAIT="${LOCK_WAIT:-300}"           # 다른 배포·롤백을 기다리는 최대 초
 
 log() { printf '[deployctl] %s\n' "$*" >&2; }
@@ -67,6 +69,18 @@ current_image() {
 # DB 에 적용된 alembic 리비전. 여러 개(브랜치)면 쉼표로 잇는다.
 db_revision() {
   if [[ $RUNTIME == k8s ]]; then
+    # DB 복제(CloudNativePG)로 옮겼으면 Service db 가 snip-pg 의 primary 를 가리킨다 (ops/k8s/app/migrate-db.sh).
+    if [[ $(kube get svc db -o jsonpath='{.spec.selector.cnpg\.io/cluster}') == snip-pg ]]; then
+      local primary
+      primary=$(kube get pod -l cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary \
+        -o jsonpath='{.items[0].metadata.name}')
+      [[ -n $primary ]] || return 1
+      # Pod 안에서 postgres(peer 인증)로 읽는다. 비밀번호가 필요 없다.
+      kube exec "$primary" -c postgres -- \
+        psql -d snip -tAc "select version_num from alembic_version order by 1" \
+        </dev/null | tr -d '\r' | paste -sd, -
+      return
+    fi
     kube exec snip-db-0 -c snip-db -- sh -c \
       'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "select version_num from alembic_version order by 1"' \
       </dev/null | tr -d '\r' | paste -sd, -
@@ -81,8 +95,11 @@ healthy() {
   local _
   if [[ $RUNTIME == k8s ]]; then
     # readinessProbe 가 /healthz 를 본다. Ready 가 되어야 롤아웃이 끝난다.
-    kube rollout status deploy/snip-api --timeout="$((HEALTH_RETRIES * 2))s" >&2
-    return
+    kube rollout status deploy/snip-api --timeout="$K8S_ROLLOUT_TIMEOUT" >&2 || return 1
+    if kube get deploy/snip-click-writer >/dev/null 2>&1; then
+      kube rollout status deploy/snip-click-writer --timeout="$K8S_ROLLOUT_TIMEOUT" >&2 || return 1
+    fi
+    return 0
   fi
   for _ in $(seq 1 "$HEALTH_RETRIES"); do
     if docker compose exec -T fastapi-app python -c \
@@ -113,6 +130,10 @@ lock() {
 swap_image() {
   if [[ $RUNTIME == k8s ]]; then
     kube set image deploy/snip-api migrate="$1" snip-api="$1" >&2
+    # 클릭 저장 작업자도 같은 이미지다 (ops/k8s/app/base/click-writer.yaml). 없는 환경이면 건너뛴다.
+    if kube get deploy/snip-click-writer >/dev/null 2>&1; then
+      kube set image deploy/snip-click-writer click-writer="$1" >&2
+    fi
   else
     docker compose up -d --no-deps fastapi-app </dev/null
   fi

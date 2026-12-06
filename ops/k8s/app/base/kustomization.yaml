@@ -7,5 +7,9 @@ labels:
       app.kubernetes.io/part-of: snip
 resources:
   - db.yaml
+  - db-backup.yaml
   - api.yaml
+  - redis.yaml
+  - click-writer.yaml
+  - gateway.yaml
   - web.yaml

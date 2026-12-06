@@ -13,6 +13,8 @@ import httpx2
 
 # 조회 대상 컨테이너. 공용 서버이므로 이 밖의 컨테이너는 조회하지 않는다.
 TARGET_CONTAINERS = ("snip-api", "snip-db")
+# CloudNativePG(ops/k8s/app/base/db.yaml)의 현재 primary Pod
+PG_PRIMARY_SELECTOR = "cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary"
 
 
 class BackendError(Exception):
@@ -55,7 +57,8 @@ class Kubernetes:
 
     도구(server.py)는 Docker 와 Kubernetes 를 구분하지 않는다. ServiceAccount 권한은
     해당 namespace 의 pods get/list 뿐이다 (ops/k8s/ops-access).
-    snip-api 는 Deployment 의 Pod 중 Ready 인 것(없으면 가장 최근 것), snip-db 는 snip-db-0 이다.
+    snip-api 는 Deployment 의 Pod 중 Ready 인 것(없으면 가장 최근 것).
+    snip-db 는 CloudNativePG 클러스터(snip-pg)의 현재 primary. 이전 전(StatefulSet)이면 snip-db-0.
     """
 
     def __init__(self, client: httpx2.AsyncClient, base_url: str, namespace: str, token: str):
@@ -78,6 +81,15 @@ class Kubernetes:
 
     async def _pod(self, name: str) -> dict[str, Any] | None:
         if name == "snip-db":
+            # failover 하면 primary Pod 가 바뀐다. 오퍼레이터가 붙이는 역할 라벨로 찾는다.
+            body = await self._get("pods", labelSelector=PG_PRIMARY_SELECTOR)
+            primary = [
+                p
+                for p in (body or {}).get("items", [])
+                if not p["metadata"].get("deletionTimestamp")
+            ]
+            if primary:
+                return primary[0]
             return await self._get("pods/snip-db-0")
         body = await self._get("pods", labelSelector=f"app.kubernetes.io/name={name}")
         pods = [p for p in (body or {}).get("items", []) if not p["metadata"].get("deletionTimestamp")]

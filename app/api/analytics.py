@@ -4,7 +4,7 @@ from fastapi import APIRouter, Query
 from sqlalchemy import func, select
 
 from app.api.deps import OwnedLink
-from app.core.db import DbSession
+from app.core.db import ReadDbSession
 from app.core.metrics import observe_analytics_duration
 from app.models import Click
 from app.schemas.analytics import Analytics, Granularity
@@ -26,7 +26,9 @@ router = APIRouter(prefix="/api/links", tags=["analytics"])
 )
 def get_analytics(
     link: OwnedLink,
-    db: DbSession,
+    # 소유 확인(OwnedLink)은 primary, 집계는 replica 에서 한다.
+    # 방금 클릭은 수 ms~1초 늦게 보일 수 있다.
+    db: ReadDbSession,
     visit_time_granularity: Annotated[Granularity, Query(alias="visitTimeGranularity")] = "day",
 ):
     """대시보드 한 화면에 필요한 데이터를 한 번에 반환한다.

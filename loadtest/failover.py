@@ -56,6 +56,8 @@ KUBECTL = os.environ.get("KUBECTL", "kubectl")  # 테스트에서 가짜 kubectl
 PROBE_URL = "https://example.com/failover"
 REQUEST_TIMEOUT = 2.0  # 이보다 늦은 응답은 실패로 센다 (사용자는 기다리지 않는다)
 CNPG_PRIMARY = "cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary"
+REDIS_PODS = ("snip-redis-0", "snip-redis-1", "snip-redis-2")
+CLICK_STREAM = "snip:clicks"  # app/services/click_queue.py 의 STREAM
 RESULTS_DIR = Path(__file__).resolve().parent / "results"
 BACKUP_DIR = Path.home() / "snip-db-backups"
 
@@ -157,21 +159,45 @@ def backup_db() -> Path:
 
 
 def redis_master() -> str:
-    raw = kube(
-        "exec",
-        "snip-redis-0",
-        "-c",
-        "sentinel",
-        "--",
-        "redis-cli",
-        "-p",
-        "26379",
-        "sentinel",
-        "get-master-addr-by-name",
-        "snip",
-        check=False,
-    )
-    return raw.splitlines()[0].split(".")[0] if raw else ""
+    """Sentinel 이 알려 주는 현재 master Pod 이름.
+
+    방금 지운 Pod 의 Sentinel 은 답하지 못하므로 3개에 차례로 묻는다.
+    """
+    for pod in REDIS_PODS:
+        raw = kube(
+            "exec",
+            pod,
+            "-c",
+            "sentinel",
+            "--",
+            "redis-cli",
+            "-p",
+            "26379",
+            "sentinel",
+            "get-master-addr-by-name",
+            "snip",
+            check=False,
+        )
+        if raw:
+            return raw.splitlines()[0].split(".")[0]
+    return ""
+
+
+def click_backlog() -> int | None:
+    """Write-behind 큐(Redis Stream)에 남은 클릭 수. 저장에 실패해 pending 으로 남은 것도 포함한다.
+
+    click-writer 는 DB 에 커밋한 뒤에야 XACK · XDEL 하므로,
+    길이가 0 이면 받은 클릭을 모두 저장한 것이다.
+    Redis 가 없거나(기준선) 읽지 못하면 None.
+    """
+    master = redis_master()
+    if not master:
+        return None
+    raw = kube("exec", master, "-c", "redis", "--", "redis-cli", "XLEN", CLICK_STREAM, check=False)
+    try:
+        return int(raw.split()[-1])
+    except (ValueError, IndexError):
+        return None
 
 
 def find_target(target: str) -> str:
@@ -430,9 +456,14 @@ def db_snapshot(user_id: int, probe_code: str) -> tuple[set[str], int]:
 
 
 def wait_clicks_settled(
-    user_id: int, probe_code: str, expected: int, timeout: float = 120
+    user_id: int, probe_code: str, expected: int, timeout: float = 180
 ) -> tuple[set[str], int]:
-    """클릭 저장이 끝날 때까지 기다린다 (Write-behind 면 큐가 비워질 때까지 늦게 들어온다)."""
+    """클릭 저장이 끝날 때까지 기다린다 (Write-behind 면 큐가 비워질 때까지 늦게 들어온다).
+
+    DB 장애 중 저장에 실패한 클릭은 pending 으로 남았다가 CLAIM_IDLE_MS(60초) 뒤에 다시 저장된다
+    (app/workers/click_writer.py, 30초마다 확인 → 최대 약 90초). 그래서 큐에 남은 것이 있으면
+    클릭 수가 한동안 그대로여도 계속 기다린다. timeout 은 이 90초보다 넉넉해야 한다.
+    """
     deadline, last, same = time.monotonic() + timeout, -1, 0
     while True:
         try:
@@ -442,8 +473,14 @@ def wait_clicks_settled(
             codes, clicks = set(), -1
         if clicks >= expected:
             return codes, clicks
-        same = same + 1 if clicks == last and clicks >= 0 else 0
-        if same >= 5 or time.monotonic() > deadline:  # 10초 동안 그대로면 더 오지 않는다
+        backlog = click_backlog()
+        if backlog:
+            log(f"클릭 큐에 {backlog}건 남음 (저장 대기)")
+            same = 0
+        else:
+            same = same + 1 if clicks == last and clicks >= 0 else 0
+        # 큐가 비었고 10초 동안 그대로면 더 오지 않는다
+        if same >= 5 or time.monotonic() > deadline:
             if clicks < 0:
                 raise RuntimeError("DB 를 조회하지 못했습니다")
             return codes, clicks

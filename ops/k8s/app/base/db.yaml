@@ -1,70 +1,75 @@
-# PostgreSQL. Service 이름을 compose 와 같은 'db' 로 두어 DATABASE_URL(...@db:5432/...)을 그대로 쓴다.
+# PostgreSQL 복제 (CloudNativePG). 오퍼레이터는 ops/k8s/cnpg/install.sh 로 먼저 설치한다.
+#
+#   인스턴스 3개 (primary 1 + replica 2), DB 노드(snip.io/db=true: sogang011 · 013 · 014)에 하나씩
+#   스트리밍 복제, 동기 1개(quorum ANY 1): replica 하나에 기록된 뒤 커밋 → failover 해도 커밋된 데이터는 남는다
+#   (replica 가 모두 죽었을 때만 비동기로 쓰기를 계속한다: dataDurability preferred)
+#   primary 가 죽으면 오퍼레이터가 가장 앞선 replica 를 primary 로 올리고 서비스 주소를 바꾼다
+#
+# 접속 주소
+#   db          앱의 DATABASE_URL(...@db:5432/...) 그대로. 아래 Service 가 현재 primary 를 가리킨다
+#   snip-pg-ro  replica (통계 API 만, DATABASE_READ_HOST)
+#   snip-pg-rw  primary (오퍼레이터가 만든다. db 와 같은 곳)
+#
+# 기존 단일 PostgreSQL(StatefulSet snip-db)에서 옮기는 절차: ops/k8s/app/migrate-db.sh
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: snip-pg
+  labels:
+    snip.io/part: db-cluster        # 오퍼레이터 설치 전에는 scale-out.sh 가 건너뛴다
+spec:
+  instances: 3
+  # 기존 DB(postgres:16)와 같은 메이저 버전. pg_dump → pg_restore 로 옮긴다.
+  imageName: ghcr.io/cloudnative-pg/postgresql:16
+  primaryUpdateStrategy: unsupervised   # 오퍼레이터 업데이트 때 replica 먼저, primary 는 switchover 로
+
+  bootstrap:
+    initdb:
+      database: snip
+      owner: snip
+      secret:
+        name: snip-pg-app               # make-secret.sh 가 .env 의 POSTGRES_USER/PASSWORD 로 만든다
+
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      # replica 가 둘 다 죽으면 동기 복제를 잠시 풀고 쓰기를 계속한다(required 면 쓰기가 멈춘다).
+      # 그 사이 primary 까지 죽으면 마지막 커밋 일부를 잃을 수 있다. 가용성을 택했다.
+      dataDurability: preferred
+    parameters:
+      max_connections: "200"            # API 4 × 15 + click-writer 2 × 15 + 여유
+
+  storage:
+    storageClass: local-path
+    size: 10Gi
+
+  affinity:
+    nodeSelector:
+      snip.io/db: "true"
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required       # 같은 노드에 두 개를 두지 않는다
+    topologyKey: kubernetes.io/hostname
+
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+---
+# 앱이 쓰는 주소 'db'. 이름을 compose 시절과 같게 두어 DATABASE_URL 을 바꾸지 않는다.
+# 기존 StatefulSet 용 headless Service 를 그대로 쓰고(clusterIP 는 바꿀 수 없다) selector 만 primary 로 바꾼다.
+# 데이터를 옮기기 전에 이것만 먼저 적용되면 앱이 빈 DB 를 보게 된다. 그래서 라벨로 구분해
+# scale-out.sh 는 이전 전에는 건너뛰고, migrate-db.sh 가 데이터를 옮긴 직후에 적용한다.
 apiVersion: v1
 kind: Service
 metadata:
   name: db
+  labels:
+    snip.io/part: db-service
 spec:
-  clusterIP: None                 # StatefulSet 용 headless (외부 노출 없음)
+  clusterIP: None
   selector:
-    app.kubernetes.io/name: snip-db
+    cnpg.io/cluster: snip-pg
+    cnpg.io/instanceRole: primary
   ports:
     - name: postgres
       port: 5432
----
-apiVersion: apps/v1
-kind: StatefulSet
-metadata:
-  name: snip-db
-spec:
-  serviceName: db
-  replicas: 1
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: snip-db
-  template:
-    metadata:
-      labels:
-        app.kubernetes.io/name: snip-db
-    spec:
-      terminationGracePeriodSeconds: 60   # 정상 종료(체크포인트) 시간 확보
-      containers:
-        - name: snip-db                   # Loki/MCP 가 쓰는 container 라벨과 맞춘다
-          image: postgres:16
-          ports:
-            - name: postgres
-              containerPort: 5432
-          env:
-            - name: POSTGRES_USER
-              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_USER}}
-            - name: POSTGRES_PASSWORD
-              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_PASSWORD}}
-            - name: POSTGRES_DB
-              valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_DB}}
-            - name: PGDATA
-              value: /var/lib/postgresql/data/pgdata
-          readinessProbe:
-            exec:
-              command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
-            periodSeconds: 5
-            timeoutSeconds: 3
-          livenessProbe:
-            exec:
-              command: ["sh", "-c", 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
-            initialDelaySeconds: 30
-            periodSeconds: 20
-            timeoutSeconds: 5
-            failureThreshold: 6
-          resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {memory: 1Gi}
-          volumeMounts:
-            - name: data
-              mountPath: /var/lib/postgresql/data
-  volumeClaimTemplates:
-    - metadata:
-        name: data
-      spec:
-        accessModes: [ReadWriteOnce]
-        resources:
-          requests:
-            storage: 5Gi

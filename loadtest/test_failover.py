@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
+# 측정 도구의 테스트라 tests/ (CI) 가 아니라 여기에 둔다. 실행: python -m pytest loadtest/
 _spec = importlib.util.spec_from_file_location(
-    "failover", Path(__file__).resolve().parents[1] / "loadtest" / "failover.py"
+    "failover", Path(__file__).resolve().parent / "failover.py"
 )
 failover = importlib.util.module_from_spec(_spec)
 sys.modules["failover"] = failover  # dataclass 가 모듈을 찾는다
@@ -92,3 +93,26 @@ def test_data_loss_compares_acknowledged_links_with_db():
 def test_production_address_is_refused():
     with pytest.raises(SystemExit):
         failover.main(["--target", "api", "--api", "http://163.239.77.77:8000", "--yes"])
+
+
+def test_settle_waits_while_clicks_are_pending_in_queue(monkeypatch):
+    # DB 장애 중 저장에 실패한 클릭은 큐에 pending 으로 남았다가 늦게 저장된다.
+    # 클릭 수가 10초 넘게 그대로여도 큐가 비지 않았으면 유실로 세지 않고 기다린다.
+    db = iter([8] * 8 + [10])
+    backlog = iter([2] * 8 + [0])
+    monkeypatch.setattr(failover, "db_snapshot", lambda uid, code: (set(), next(db)))
+    monkeypatch.setattr(failover, "click_backlog", lambda: next(backlog))
+    monkeypatch.setattr(failover.time, "sleep", lambda s: None)
+    monkeypatch.setattr(failover, "log", lambda msg: None)
+    _, clicks = failover.wait_clicks_settled(1, "probe", expected=10)
+    assert clicks == 10
+
+
+def test_settle_stops_when_queue_is_empty_and_count_is_stable(monkeypatch):
+    # 큐가 비었는데 10초(2초 × 5) 동안 그대로면 더 오지 않는다 → 그 값으로 유실을 센다.
+    monkeypatch.setattr(failover, "db_snapshot", lambda uid, code: (set(), 8))
+    monkeypatch.setattr(failover, "click_backlog", lambda: 0)
+    monkeypatch.setattr(failover.time, "sleep", lambda s: None)
+    monkeypatch.setattr(failover, "log", lambda msg: None)
+    _, clicks = failover.wait_clicks_settled(1, "probe", expected=10)
+    assert clicks == 8

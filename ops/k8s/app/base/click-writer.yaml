@@ -1,0 +1,67 @@
+# 클릭 Write-behind 의 저장 쪽 (app/workers/click_writer.py).
+# API 가 Redis Stream(snip:clicks)에 넣은 클릭을 최대 500건 · 1초마다 묶어서 DB 에 INSERT 한다.
+# 이미지는 API 와 같다. Jenkins · deployctl 이 snip.io/backend-image 라벨로 둘을 함께 바꾼다.
+# DB 스키마(clicks.event_id)는 API 의 initContainer(migrate)가 올린다. 그 전에는 저장에 실패하고
+# 이벤트는 Stream 에 남아 있다가 마이그레이션 뒤 저장된다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snip-click-writer
+  labels:
+    snip.io/backend-image: "true"
+spec:
+  replicas: 2                       # 같은 소비자 그룹으로 나눠 읽는다. 하나가 죽어도 다른 하나가 가져간다
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snip-click-writer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snip-click-writer
+    spec:
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: snip-click-writer
+      # 지금 묶음을 마치고 끝낼 시간 (BLOCK 1초 + 저장)
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets:
+        - name: dockerhub
+      containers:
+        - name: click-writer
+          image: hjkim18/snip-backend:latest   # overlays 의 images 로 태그 고정
+          command: ["python", "-m", "app.workers.click_writer"]
+          ports:
+            - name: metrics
+              containerPort: 9100
+          envFrom:
+            - secretRef: {name: snip-env}
+          env:
+            - name: REDIS_SENTINELS
+              value: snip-redis-sentinel:26379
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          livenessProbe:
+            tcpSocket: {port: metrics}
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {memory: 256Mi}

@@ -30,8 +30,8 @@ metadata:
 type: kubernetes.io/service-account-token
 ---
 # ── ops-runner: deployctl.sh rollback (k8s 모드) 에 필요한 것만 ──
-#   현재 이미지 조회 · set image · rollout status → deployments get/watch, snip-api 만 patch
-#   DB 리비전 조회 → snip-db-0 에만 exec
+#   현재 이미지 조회 · set image · rollout status → deployments get/watch, snip-api · snip-click-writer 만 patch
+#   DB 리비전 조회 → Service db 조회, DB Pod(snip-db-0 또는 snip-pg-N)에만 exec
 #   실패 시 로그 → pods/log
 apiVersion: v1
 kind: ServiceAccount
@@ -46,7 +46,7 @@ rules:
     verbs: [get, list, watch]
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [snip-api]
+    resourceNames: [snip-api, snip-click-writer]   # 같은 이미지라 함께 되돌린다
     verbs: [patch]
   - apiGroups: [apps]
     resources: [replicasets]
@@ -55,8 +55,17 @@ rules:
     resources: [pods, pods/log]
     verbs: [get, list]
   - apiGroups: [""]
+    resources: [services]
+    resourceNames: [db]             # DB 가 단일(snip-db)인지 복제(snip-pg)인지 selector 로 판단
+    verbs: [get]
+  # DB 리비전 조회용 exec. 복제(CloudNativePG)는 primary Pod 이름이 failover 때마다 바뀌고(snip-pg-N),
+  # 인스턴스를 새로 만들면 번호가 늘어난다. 앞 번호 20개까지 허용한다. 넘으면 여기에 추가한다.
+  - apiGroups: [""]
     resources: [pods/exec]
-    resourceNames: [snip-db-0]
+    resourceNames: [snip-db-0, snip-pg-1, snip-pg-2, snip-pg-3, snip-pg-4, snip-pg-5,
+                    snip-pg-6, snip-pg-7, snip-pg-8, snip-pg-9, snip-pg-10, snip-pg-11,
+                    snip-pg-12, snip-pg-13, snip-pg-14, snip-pg-15, snip-pg-16, snip-pg-17,
+                    snip-pg-18, snip-pg-19, snip-pg-20]
     verbs: [create, get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -71,4 +80,86 @@ metadata:
   name: snip-ops-runner-token
   namespace: snip-prod
   annotations: {kubernetes.io/service-account.name: snip-ops-runner}
+type: kubernetes.io/service-account-token
+---
+# ── Prometheus: API Pod 마다 지표 수집 (API 서버의 pods/proxy 를 거친다) ──
+#   Pod 가 여러 노드에 흩어지면 NodePort 한 곳으로는 매번 다른 Pod 에 닿아 지표가 섞인다.
+#   Pod 목록을 보고(list/watch) 각 Pod 의 /metrics 를 API 서버 경유로 GET 한다.
+#   pods/proxy 는 get 만 준다 → 프록시로 GET 요청만 보낼 수 있다 (POST·DELETE 는 거부).
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: snip-prometheus, namespace: snip-prod}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-prometheus, namespace: snip-prod}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-prometheus, namespace: snip-prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-prometheus}
+subjects: [{kind: ServiceAccount, name: snip-prometheus, namespace: snip-prod}]
+---
+# 개발 환경(snip-dev)도 같은 권한으로 수집한다 (부하 테스트 측정용, prometheus.yml 의 job *-dev).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-prometheus, namespace: snip-dev}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/proxy]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-prometheus, namespace: snip-dev}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-prometheus}
+subjects: [{kind: ServiceAccount, name: snip-prometheus, namespace: snip-prod}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: snip-prometheus-token
+  namespace: snip-prod
+  annotations: {kubernetes.io/service-account.name: snip-prometheus}
+type: kubernetes.io/service-account-token
+---
+# ── Alloy: 모든 노드의 Pod 로그 수집 (API 서버의 pods/log 를 거친다) ──
+#   /var/log/pods 파일은 팀 서버 노드의 Pod 것만 있다. 워커 노드 Pod 로그도 API 서버로 읽는다.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: snip-alloy, namespace: snip-prod}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-alloy, namespace: snip-prod}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-alloy, namespace: snip-prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-alloy}
+subjects: [{kind: ServiceAccount, name: snip-alloy, namespace: snip-prod}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: snip-alloy-token
+  namespace: snip-prod
+  annotations: {kubernetes.io/service-account.name: snip-alloy}
 type: kubernetes.io/service-account-token
