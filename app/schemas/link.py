@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import CamelModel, UtcDatetime, has_control_char, user_message_error
 
@@ -36,6 +36,16 @@ def _normalize_link_name(value: str | None) -> str | None:
         raise user_message_error(f"링크 이름은 {LINK_NAME_MAX_LENGTH}자 이하여야 합니다.")
     if has_control_char(value):
         raise user_message_error("링크 이름에 사용할 수 없는 문자가 있습니다.")
+    return value
+
+
+def _validate_expires_at(value: datetime | None) -> datetime | None:
+    """만료 시각: 시간대가 없으면 UTC 로 보고, 현재 이후만 받는다. None 은 만료 없음."""
+    if value is None:
+        return None
+    value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    if value <= datetime.now(UTC):
+        raise user_message_error("만료 시각은 현재 이후여야 합니다.")
     return value
 
 
@@ -105,12 +115,7 @@ class LinkCreateRequest(CamelModel):
     @field_validator("expires_at")
     @classmethod
     def validate_expires_at(cls, value: datetime | None) -> datetime | None:
-        if value is None:
-            return None
-        value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-        if value <= datetime.now(UTC):
-            raise user_message_error("만료 시각은 현재 이후여야 합니다.")
-        return value
+        return _validate_expires_at(value)
 
     @field_validator("name")
     @classmethod
@@ -119,18 +124,36 @@ class LinkCreateRequest(CamelModel):
 
 
 class LinkUpdateRequest(CamelModel):
-    """PATCH /api/links/{linkId}. 지금은 링크 이름만 바꾼다."""
+    """PATCH /api/links/{linkId}. 보낸 필드만 바꾼다 (생략한 필드는 그대로)."""
 
     name: str | None = Field(
+        default=None,
         json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
         description=_LINK_NAME_DESCRIPTION + " 링크 이름을 지우려면 null 을 보낸다.",
         examples=["인스타 프로필 링크"],
+    )
+    expires_at: datetime | None = Field(
+        default=None,
+        description="만료 시각(UTC). 현재 이후만 받는다. 만료를 없애려면 null 을 보낸다. "
+        "시간대가 없으면 UTC 로 간주한다.",
     )
 
     @field_validator("name")
     @classmethod
     def validate_name(cls, value: str | None) -> str | None:
         return _normalize_link_name(value)
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, value: datetime | None) -> datetime | None:
+        return _validate_expires_at(value)
+
+    @model_validator(mode="after")
+    def require_any_field(self) -> "LinkUpdateRequest":
+        # 생략과 null 을 구분한다: null 은 지우기, 생략은 그대로 두기.
+        if not self.model_fields_set:
+            raise user_message_error("바꿀 항목(name 또는 expiresAt)을 보내 주세요.")
+        return self
 
 
 LinkStatus = Literal["active", "expired"]

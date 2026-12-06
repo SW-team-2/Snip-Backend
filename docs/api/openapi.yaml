@@ -69,6 +69,8 @@ info:
 
     ## 변경 이력
 
+    - 0.4.8 — `PATCH /api/links/{linkId}` 에 `expiresAt` 추가 (#123). 만료 설정 · 연장 · null 로 해제, 만료된 링크도 연장 가능.
+      `name` · `expiresAt` 모두 선택 (보낸 필드만 변경, 둘 다 없으면 422)
     - 0.4.7 — 용어를 "링크 별명" 에서 "링크 이름" 으로 변경. `name` 검증 오류 문구도 "링크 이름은 50자 이하여야 합니다." 등으로 변경 (필드 · 규칙은 그대로)
     - 0.4.6 — 링크 별명 `name` 추가 (#110). `POST /api/links` 요청과 `Link` 응답(생성 · 목록 · 분석)에 `name`,
       별명 수정 `PATCH /api/links/{linkId}` 추가. 앞뒤 공백을 지운 뒤 50자 이하, null · 빈 문자열은 별명 없음
@@ -86,7 +88,7 @@ info:
       최근 7일 범위를 6일 전 00:00 부터로 수정, series 구조 확정(배열)
     - 0.4.0 — `DELETE /api/links/{linkId}` 추가, 삭제된 링크 리다이렉트 404 → 410
     - 0.2.0 — 2026-09-23 팀 회의 확정본 (MVP 7개 엔드포인트)
-  version: 0.4.7
+  version: 0.4.8
 
 servers:
   - url: http://localhost:8000
@@ -227,9 +229,13 @@ paths:
   /api/links/{linkId}:
     patch:
       tags: [links]
-      summary: 링크 이름 수정
+      summary: 링크 이름 · 만료 시각 수정
       description: |
-        내 링크의 링크 이름(`name`)을 바꾼다. `name` 이 null 이거나 빈 문자열(공백만 포함)이면 링크 이름을 지운다.
+        내 링크의 링크 이름(`name`) · 만료 시각(`expiresAt`)을 바꾼다. 보낸 필드만 바꾸고, 생략한 필드는 그대로 둔다.
+        둘 다 생략하면 422.
+        - `name` 이 null 이거나 빈 문자열(공백만 포함)이면 링크 이름을 지운다.
+        - `expiresAt` 이 null 이면 만료를 없앤다. 현재 이후가 아니면 422. 만료된 링크도 연장할 수 있다.
+        - 만료 시각을 바꾸면 리다이렉트 캐시를 비워 `GET /{code}` 에 바로 반영된다.
         삭제된 링크는 404 를 준다 (남의 링크·없는 링크와 구분하지 않음).
       operationId: updateLink
       parameters:
@@ -659,7 +665,8 @@ components:
 
     LinkUpdateRequest:
       type: object
-      required: [name]
+      description: name · expiresAt 중 하나 이상. 보낸 필드만 바꾼다.
+      minProperties: 1
       properties:
         name:
           type: string
@@ -672,6 +679,14 @@ components:
             길이 제한은 공백을 지운 값 기준이라, 앞뒤 공백을 포함하면 50자를 넘어도 받는다.
             null · 빈 문자열(공백만 포함)이면 이름 없음(null 로 저장). 50자 초과 · 제어 문자(NUL, 탭, 줄바꿈 등)가 있으면 422.
             링크 이름을 지우려면 null 을 보낸다.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: "2026-12-31T14:59:59Z"
+          description: |
+            만료 시각(UTC). 현재 이후여야 하며 아니면 422. 시간대가 없으면 UTC 로 간주한다.
+            만료를 없애려면 null 을 보낸다.
 
     Link:
       type: object
