@@ -5,12 +5,14 @@
   CONTAINER_BACKEND  컨테이너 상태를 읽을 곳: docker(기본) 또는 k8s
   DOCKER_URL       docker-socket-proxy 주소 (기본 http://snip-docker-proxy:2375)
   K8S_API_URL      CONTAINER_BACKEND=k8s 일 때 API 서버 (예: https://163.239.77.77:6443)
-  K8S_NAMESPACE    (기본 snip-prod)
   K8S_TOKEN_FILE   ServiceAccount 토큰 (기본 /run/secrets/k8s_ops_mcp_token)
   K8S_CA_FILE      API 서버 CA 인증서 (기본 /run/secrets/k8s_ca.crt)
   LOKI_URL         (기본 http://snip-loki:3100)
   PROMETHEUS_URL   (기본 http://snip-prometheus:9090)
-  HISTORY_FILE     배포 이력 파일 (기본 /data/deploy-history.jsonl)
+  HISTORY_FILE     운영 배포 이력 파일 (기본 /data/deploy-history.jsonl)
+  CHAOS_HISTORY_FILE  장애 실험(snip-chaos) 배포 이력 파일 (기본 /data/chaos-deploy-history.jsonl)
+
+조회할 namespace(snip-prod, snip-chaos)는 코드에 고정한다 (backends.NAMESPACES).
 """
 
 import hmac
@@ -83,7 +85,7 @@ def kubernetes_from_env() -> Kubernetes:
     except (OSError, ssl.SSLError) as exc:
         raise SystemExit(f"쿠버네티스 인증 파일을 읽지 못했습니다: {exc}") from exc
     client = httpx2.AsyncClient(timeout=10.0, verify=tls)
-    return Kubernetes(client, api, os.environ.get("K8S_NAMESPACE", "snip-prod"), k8s_token)
+    return Kubernetes(client, api, k8s_token)
 
 
 def create_app(
@@ -95,6 +97,7 @@ def create_app(
     loki_url: str = "http://snip-loki:3100",
     prometheus_url: str = "http://snip-prometheus:9090",
     history_file: str = "/data/deploy-history.jsonl",
+    chaos_history_file: str = "/data/chaos-deploy-history.jsonl",
 ) -> ASGIApp:
     client = http_client or httpx2.AsyncClient(timeout=10.0)
     server = build_server(
@@ -102,6 +105,7 @@ def create_app(
         Loki(client, loki_url),
         Prometheus(client, prometheus_url),
         DeployHistory(Path(history_file)),
+        DeployHistory(Path(chaos_history_file)),
     )
     # stateless: 요청마다 독립적으로 처리한다 (세션 상태가 없어 재시작에 강하다).
     # host="0.0.0.0": 컨테이너 이름(snip-ops-mcp)으로 들어오는 요청을 받는다.
@@ -127,6 +131,9 @@ def main() -> None:
         loki_url=os.environ.get("LOKI_URL", "http://snip-loki:3100"),
         prometheus_url=os.environ.get("PROMETHEUS_URL", "http://snip-prometheus:9090"),
         history_file=os.environ.get("HISTORY_FILE", "/data/deploy-history.jsonl"),
+        chaos_history_file=os.environ.get(
+            "CHAOS_HISTORY_FILE", "/data/chaos-deploy-history.jsonl"
+        ),
     )
     uvicorn.run(
         app,

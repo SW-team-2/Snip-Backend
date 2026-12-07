@@ -1,4 +1,7 @@
-"""장애 분석용 MCP 도구 4종. 모두 읽기 전용이고 대상은 운영 snip-api / snip-db 로 고정한다.
+"""장애 분석용 MCP 도구 4종. 모두 읽기 전용이고 대상은 snip-api / snip-db 두 가지다.
+
+조회할 환경은 namespace 인자(snip-prod 운영, snip-chaos 장애 실험)로 고르며 그 밖은 거부한다.
+ops-agent 는 경보의 namespace 라벨을 이 인자에 넣는다 (AI 가 고르지 않는다).
 
 결과는 AI 의 입력 토큰이 되므로 원시 데이터 대신 요약해서 돌려준다.
 """
@@ -7,7 +10,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -15,6 +18,8 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from snip_ops_mcp.backends import (
+    NAMESPACES,
+    PROD_NAMESPACE,
     TARGET_CONTAINERS,
     BackendError,
     DeployHistory,
@@ -26,10 +31,12 @@ from snip_ops_mcp.backends import (
 )
 
 INSTRUCTIONS = """\
-Snip 운영 환경(단축 URL 서비스, FastAPI + PostgreSQL, 단일 서버 docker compose)의 장애 분석용 도구.
-대상 컨테이너는 snip-api(API), snip-db(PostgreSQL) 두 개뿐이며 모든 도구는 읽기 전용이다.
+Snip(단축 URL 서비스, FastAPI + PostgreSQL, 쿠버네티스)의 장애 분석용 도구. 모두 읽기 전용이다.
+조회 대상은 snip-api(API Pod), snip-db(PostgreSQL Pod) 두 가지다.
+모든 도구는 namespace 로 환경을 고른다: snip-prod(운영), snip-chaos(장애 실험 환경).
+경보의 namespace 와 같은 환경을 조회해야 한다. 다른 환경의 결과는 근거로 쓰지 않는다.
 시각은 모두 UTC. 앱 로그의 route 는 라우트 템플릿(예: /{code} 는 단축 코드 리다이렉트)이다.
-배포 이미지 태그는 prod-<Jenkins 빌드 번호> 형식이다.
+배포 이미지 태그는 운영 prod-<Jenkins 빌드 번호>, 실험 환경 dev-<빌드 번호>(main 빌드) 형식이다.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -52,6 +59,9 @@ _MAX_MSG = 500
 _MAX_STACK_TAIL = 800
 
 _J = 'job="snip-api"'
+# namespace 별 Prometheus 수집 job (ops/monitoring/prometheus/prometheus.yml).
+# 프리셋은 운영 job(_J)으로 적고, 조회할 때 이 값으로 바꾼다.
+METRIC_JOBS = {PROD_NAMESPACE: "snip-api", "snip-chaos": "snip-chaos-api"}
 # 모든 시리즈에 같은 값이라 정보가 없는 라벨. 결과에서 뺀다.
 _DROP_LABELS = frozenset({"__name__", "job", "instance", "env"})
 
@@ -127,13 +137,22 @@ METRICS: dict[str, MetricPreset] = {
     ),
 }
 
+Namespace = Literal["snip-prod", "snip-chaos"]
+assert set(get_args(Namespace)) == set(NAMESPACES) == set(METRIC_JOBS)
+
 LogLevel = Literal["error", "warning", "all"]
 LogContainer = Literal["snip-api", "snip-db"]
 _MINUTES_HELP = "최근 몇 분(1~60)"
 _LEVEL_HELP = "error: 에러만, warning: 경고 이상, all: 전부"
 _CONTAINER_HELP = "snip-api(앱) 또는 snip-db(PostgreSQL)"
 _CONTAINS_HELP = "이 문자열이 들어간 줄만 (예: request_id, 예외 이름)"
+_NAMESPACE_HELP = "조회할 환경: snip-prod(운영) 또는 snip-chaos(장애 실험). 경보와 같은 값"
 _NO_HISTORY = "배포 이력 파일이 없습니다 (이력 기록 기능 도입 이전이거나 경로 설정 오류)."
+_NO_CHAOS_HISTORY = (
+    "snip-chaos 배포 이력이 없습니다 "
+    "(ops/chaos 의 이미지 교체 명령을 쓰지 않았거나 경로 설정 오류). "
+    "지금 실행 중인 이미지(current)만 근거로 쓴다."
+)
 
 MetricName = Literal[
     "request_rate",
@@ -155,17 +174,27 @@ def _logql_string(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def build_logql(container: str, level: str, contains: str | None) -> str:
+def _namespace_matcher(namespace: str) -> str:
+    """운영은 실험 로그만 뺀다. namespace 라벨이 없는 기존 운영 로그도 그대로 잡힌다."""
+    if namespace == PROD_NAMESPACE:
+        return 'namespace!="snip-chaos"'
+    return f'namespace="{namespace}"'
+
+
+def build_logql(
+    container: str, level: str, contains: str | None, namespace: str = PROD_NAMESPACE
+) -> str:
+    ns = _namespace_matcher(namespace)
     if container == "snip-api":
         # 앱 로그는 Alloy 가 level 라벨을 붙인다 (ops/monitoring/alloy/config.alloy)
         levels = {"error": "error|critical", "warning": "warning|error|critical"}.get(level)
         if levels:
-            query = f'{{container="snip-api", level=~"{levels}"}}'
+            query = f'{{container="snip-api", {ns}, level=~"{levels}"}}'
         else:
-            query = '{container="snip-api"}'
+            query = f'{{container="snip-api", {ns}}}'
     else:
         # PostgreSQL 로그는 JSON 이 아니므로 줄 내용으로 거른다
-        query = '{container="snip-db"}'
+        query = f'{{container="snip-db", {ns}}}'
         if level == "error":
             query += ' |~ "(?i)(error|fatal|panic)"'
         elif level == "warning":
@@ -198,13 +227,25 @@ def _image_tag(image: str) -> str:
     return name.split(":", 1)[1] if ":" in name else "unknown"
 
 
+def metric_query(expr: str, namespace: str) -> str:
+    return expr.replace(_J, f'job="{METRIC_JOBS[namespace]}"')
+
+
+NamespaceArg = Annotated[Namespace, Field(description=_NAMESPACE_HELP)]
+
+
 def build_server(
-    docker: Docker | Kubernetes, loki: Loki, prometheus: Prometheus, history: DeployHistory
+    docker: Docker | Kubernetes,
+    loki: Loki,
+    prometheus: Prometheus,
+    history: DeployHistory,
+    chaos_history: DeployHistory | None = None,
 ) -> MCPServer:
     server = MCPServer("snip-ops", instructions=INSTRUCTIONS)
+    histories = {PROD_NAMESPACE: history, "snip-chaos": chaos_history}
 
     @server.tool(annotations=READ_ONLY)
-    async def get_pod_status() -> dict[str, Any]:
+    async def get_pod_status(namespace: NamespaceArg = PROD_NAMESPACE) -> dict[str, Any]:
         """snip-api, snip-db 컨테이너의 현재 상태.
 
         상태(running/exited/restarting), 헬스 체크 결과, 재시작 횟수, 시작 시각,
@@ -214,7 +255,7 @@ def build_server(
         containers = []
         for name in TARGET_CONTAINERS:
             try:
-                info = await docker.inspect(name)
+                info = await docker.inspect(name, namespace)
             except BackendError as exc:
                 raise ToolError(str(exc)) from exc
             if info is None:
@@ -236,6 +277,7 @@ def build_server(
                 }
             )
         return {
+            "namespace": namespace,
             "checked_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "containers": containers,
         }
@@ -247,6 +289,7 @@ def build_server(
         container: Annotated[LogContainer, Field(description=_CONTAINER_HELP)] = "snip-api",
         contains: Annotated[str | None, Field(max_length=200, description=_CONTAINS_HELP)] = None,
         limit: Annotated[int, Field(ge=1, le=200, description="최대 줄 수(1~200)")] = 20,
+        namespace: NamespaceArg = PROD_NAMESPACE,
     ) -> dict[str, Any]:
         """Loki 에서 최근 로그를 최신순으로 찾는다.
 
@@ -254,7 +297,7 @@ def build_server(
         스택트레이스 끝부분을 필드로 돌려준다. 예외 종류·경로별 건수 요약(summary)도 함께 준다.
         같은 요청의 다른 로그는 contains 에 request_id 를 넣어 찾는다.
         """
-        query = build_logql(container, level, contains)
+        query = build_logql(container, level, contains, namespace)
         try:
             rows = await loki.query_range(query, minutes, limit)
         except BackendError as exc:
@@ -278,6 +321,7 @@ def build_server(
             if counter
         }
         return {
+            "namespace": namespace,
             "query": query,
             "minutes": minutes,
             "count": len(entries),
@@ -289,8 +333,9 @@ def build_server(
     @server.tool(annotations=READ_ONLY)
     async def get_deployment_history(
         limit: Annotated[int, Field(ge=1, le=20, description="최근 몇 건(1~20)")] = 10,
+        namespace: NamespaceArg = PROD_NAMESPACE,
     ) -> dict[str, Any]:
-        """운영 배포·롤백 이력(최신순)과 지금 실행 중인 이미지.
+        """배포·롤백 이력(최신순)과 지금 실행 중인 이미지. 이력은 namespace 별로 따로 있다.
 
         deploy 항목: 시각, image_tag, commit, build_number,
         alembic_head(그 배포 때 DB 마이그레이션 리비전).
@@ -299,21 +344,27 @@ def build_server(
         alembic_head 가 지금과 다른 태그로는 롤백할 수 없다 (스키마는 되돌리지 않는다).
         """
         try:
-            api = await docker.inspect("snip-api")
+            api = await docker.inspect("snip-api", namespace)
         except BackendError as exc:
             raise ToolError(str(exc)) from exc
         image = (api or {}).get("Config", {}).get("Image")
         current = {"image": image, "image_tag": _image_tag(image)} if image else None
-        entries = history.tail(limit)
-        result: dict[str, Any] = {"current": current, "entries": entries or []}
+        source = histories[namespace]
+        entries = source.tail(limit) if source else None
+        result: dict[str, Any] = {
+            "namespace": namespace,
+            "current": current,
+            "entries": entries or [],
+        }
         if entries is None:
-            result["note"] = _NO_HISTORY
+            result["note"] = _NO_HISTORY if namespace == PROD_NAMESPACE else _NO_CHAOS_HISTORY
         return result
 
     @server.tool(annotations=READ_ONLY)
     async def get_service_metrics(
         metric: Annotated[MetricName, Field(description=_metric_help())],
         minutes: Annotated[int, Field(ge=5, le=180, description="최근 몇 분(5~180)")] = 30,
+        namespace: NamespaceArg = PROD_NAMESPACE,
     ) -> dict[str, Any]:
         """Prometheus 에서 미리 정한 지표 하나를 조회해 시리즈별 요약값을 돌려준다.
 
@@ -325,13 +376,14 @@ def build_server(
         series_out = []
         for name, expr in preset.queries:
             try:
-                series = await prometheus.query_range(expr, minutes, step)
+                series = await prometheus.query_range(metric_query(expr, namespace), minutes, step)
             except BackendError as exc:
                 raise ToolError(str(exc)) from exc
             for labels, values in series:
                 labels = {k: v for k, v in labels.items() if k not in _DROP_LABELS}
                 series_out.append({"series": name, "labels": labels, **summarize(values)})
         return {
+            "namespace": namespace,
             "metric": metric,
             "description": preset.description,
             "unit": preset.unit,
