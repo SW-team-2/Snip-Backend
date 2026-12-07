@@ -231,3 +231,76 @@ def test_errors_inside_session_are_not_converted(mcp_url):
 
     with pytest.raises(ValueError, match="분석 코드의 버그"):
         run(go())
+
+
+# ── namespace (#125) ─────────────────────────────────────────────────────
+
+ns_seen: list[str | None] = []
+
+
+def build_ns_server() -> MCPServer:
+    """namespace 인자를 받는 #125 이후의 도구 하나 + 받지 않는 이전 도구 하나."""
+    server = MCPServer("fake-snip-ops-ns")
+
+    @server.tool()
+    async def get_pod_status(
+        namespace: Annotated[str, Field(description="조회할 환경")] = "snip-prod",
+    ) -> dict:
+        """컨테이너 상태."""
+        ns_seen.append(namespace)
+        return {"namespace": namespace}
+
+    @server.tool()
+    async def search_error_logs(minutes: int = 15) -> dict:
+        """이전 버전 (namespace 없음)."""
+        ns_seen.append(None)
+        return {"minutes": minutes}
+
+    return server
+
+
+async def with_ns_toolbox(fn):
+    async with Client(build_ns_server()) as client:
+        toolbox = McpToolbox(client)
+        await toolbox.load()
+        return await fn(toolbox)
+
+
+@pytest.fixture(autouse=True)
+def reset_ns_seen():
+    ns_seen.clear()
+
+
+def test_namespace_is_hidden_from_claude():
+    tools = run(with_ns_toolbox(lambda tb: _async(tb.claude_tools())))
+
+    pod = next(t for t in tools if t["name"] == "get_pod_status")
+    assert "namespace" not in pod["input_schema"]["properties"]
+    assert "namespace" not in pod["input_schema"].get("required", [])
+
+
+def test_agent_namespace_overrides_claude_input():
+    outcome = run(
+        with_ns_toolbox(
+            lambda tb: tb.call("get_pod_status", {"namespace": "snip-prod"}, "snip-chaos")
+        )
+    )
+
+    assert not outcome.is_error
+    assert ns_seen == ["snip-chaos"]
+    assert json.loads(outcome.text)["namespace"] == "snip-chaos"
+
+
+def test_claude_namespace_is_dropped_without_agent_value():
+    run(with_ns_toolbox(lambda tb: tb.call("get_pod_status", {"namespace": "snip-chaos"})))
+
+    assert ns_seen == ["snip-prod"]  # 서버 기본값
+
+
+def test_namespace_is_not_sent_to_tools_without_it():
+    outcome = run(
+        with_ns_toolbox(lambda tb: tb.call("search_error_logs", {"minutes": 5}, "snip-chaos"))
+    )
+
+    assert not outcome.is_error  # 이전 버전 서버도 그대로 동작
+    assert ns_seen == [None]

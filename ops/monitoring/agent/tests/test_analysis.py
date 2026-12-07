@@ -19,6 +19,7 @@ from snip_ops_agent.analysis import (
     SYSTEM_PROMPT,
     AnalysisFailed,
     Analyzer,
+    target_namespace,
 )
 from snip_ops_agent.mcp_tools import McpToolbox, McpUnavailable
 
@@ -355,3 +356,109 @@ def test_fallback_is_detected_and_echo_drops_blocks_before_it():
     assert result.fallback_used is True
     echoed = claude.requests[1]["messages"][1]["content"]
     assert [b.type for b in echoed] == ["fallback", "thinking", "tool_use"]
+
+
+# ── namespace (#125) ─────────────────────────────────────────────────────
+
+
+def alert(name="SnipChaosApiDown", **labels):
+    return {
+        "status": "firing",
+        "labels": {"alertname": name, **labels},
+        "annotations": {},
+        "startsAt": "2026-12-07T07:00:00Z",
+        "fingerprint": name + str(sorted(labels.items())),
+    }
+
+
+def group_of(*alerts):
+    return AlertGroup.model_validate(
+        {"status": "firing", "groupLabels": {"alertname": "x"}, "alerts": list(alerts)}
+    )
+
+
+@pytest.mark.parametrize(
+    ("labels", "expected"),
+    [
+        ([{}], ("snip-prod", False)),
+        ([{"namespace": "snip-prod"}], ("snip-prod", False)),
+        ([{"namespace": "snip-chaos"}, {"namespace": "snip-chaos"}], ("snip-chaos", False)),
+        ([{"namespace": "snip-chaos"}, {}], ("snip-prod", True)),
+        ([{"namespace": "snip-dev"}], ("snip-dev", False)),  # MCP 가 거부 → 확인 못 함으로 보고
+    ],
+)
+def test_target_namespace(labels, expected):
+    g = group_of(*(alert(f"A{i}", **lb) for i, lb in enumerate(labels)))
+    assert target_namespace(g.alerts) == expected
+
+
+class RecordingToolbox:
+    """McpToolbox 대신 호출 인자만 기록한다."""
+
+    def __init__(self):
+        self.calls: list[tuple[str, dict, str | None]] = []
+        self.instructions = ""
+
+    def claude_tools(self):
+        return [{"name": "get_pod_status", "description": "", "input_schema": {"type": "object"}}]
+
+    async def call(self, name, arguments, namespace=None):
+        from snip_ops_agent.mcp_tools import ToolOutcome
+
+        self.calls.append((name, arguments, namespace))
+        return ToolOutcome("{}", is_error=False)
+
+
+def analyze_group(claude, g):
+    box = RecordingToolbox()
+
+    @asynccontextmanager
+    async def factory():
+        yield box
+
+    result = asyncio.run(Analyzer(claude, factory).analyze(g, g.alerts))
+    return result, box
+
+
+def test_chaos_alert_queries_chaos_even_if_claude_asks_for_prod():
+    claude = FakeClaude(
+        [
+            response(
+                [tool_use("t1", "get_pod_status", {"namespace": "snip-prod"})],
+                stop_reason="tool_use",
+            ),
+            response([report_text(action="observe", rollback_tag="")]),
+        ]
+    )
+    g = group_of(alert(namespace="snip-chaos"))
+
+    result, box = analyze_group(claude, g)
+
+    assert box.calls == [("get_pod_status", {"namespace": "snip-prod"}, "snip-chaos")]
+    assert result.namespace == "snip-chaos" and result.mixed_namespaces is False
+    prompt = claude.requests[0]["messages"][0]["content"]
+    assert '"target_namespace": "snip-chaos"' in prompt
+    assert "도구는 snip-chaos 환경을 조회합니다." in prompt
+
+
+def test_prod_alert_without_label_queries_prod():
+    claude = FakeClaude([response([report_text(action="none", rollback_tag="")])])
+
+    result, _ = analyze_group(claude, group_of(alert("SnipHigh5xxRate")))
+
+    assert result.namespace == "snip-prod"
+    assert '"target_namespace": "snip-prod"' in claude.requests[0]["messages"][0]["content"]
+
+
+def test_mixed_namespaces_query_prod_and_say_so():
+    claude = FakeClaude([response([report_text(action="none", rollback_tag="")])])
+
+    result, _ = analyze_group(claude, group_of(alert("A", namespace="snip-chaos"), alert("B")))
+
+    assert (result.namespace, result.mixed_namespaces) == ("snip-prod", True)
+    assert "운영 기준으로 조회합니다" in claude.requests[0]["messages"][0]["content"]
+
+
+def test_system_prompt_keeps_investigating_chaos_alerts():
+    assert "그것으로 원인 조사를 대신하지 않는다" in SYSTEM_PROMPT
+    assert "target_namespace" in SYSTEM_PROMPT

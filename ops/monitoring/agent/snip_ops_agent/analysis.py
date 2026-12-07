@@ -10,6 +10,8 @@
   그래도 거절되면 분석 실패.
 - 시스템 프롬프트와 도구 목록은 고정해 두고 프롬프트 캐싱을 쓴다. 매번 바뀌는 값(알림 내용,
   현재 시각)은 사용자 메시지에만 넣는다.
+- 조회 환경(namespace)은 경보 라벨로 정해 모든 도구 호출에 넣는다 (#125). 라벨이 없으면 운영
+  (snip-prod). 한 묶음에 서로 다른 값이 섞이면 운영으로 조회하고 결과에 표시한다.
 - 롤백 권장 태그가 get_deployment_history 결과에 없으면 태그를 지운다. #30 에서 이 태그로 롤백
   버튼을 만들기 때문에, AI 가 지어낸 태그가 버튼으로 이어지지 않게 한다.
 """
@@ -37,6 +39,7 @@ MAX_TOOL_CALLS = 15
 MAX_TOKENS = 16_000
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 HISTORY_TOOL = "get_deployment_history"
+PROD_NAMESPACE = "snip-prod"
 LIMIT_NOTICE = (
     "도구 호출 한도에 도달했습니다. 더 조사하지 말고 지금까지 모은 정보로 결론을 내세요. "
     "확인하지 못한 부분은 추정이라고 밝히고 신뢰도에 반영하세요."
@@ -54,6 +57,9 @@ SYSTEM_PROMPT = """\
 - 도구로 확인하지 못한 내용은 단정하지 말고 "추정" 이라고 밝힌다. 근거가 약하면 신뢰도를 낮춘다.
 - 도구가 실패하면 다른 도구로 우회한다. 같은 호출을 그대로 반복하지 않는다.
 - 필요한 만큼만 조사하고, 결론에 충분한 근거가 모이면 멈춘다.
+- 도구는 알림의 target_namespace 환경(snip-prod 운영, snip-chaos 장애 실험)을 조회한다.
+- 장애 실험 환경(snip-chaos) 알림이면 그렇다고 밝혀도 되지만, 그것으로 원인 조사를 대신하지 않는다.
+  운영 알림과 같은 기준으로 원인 · 근거 · 권장 조치를 낸다.
 
 권장 조치(action)
 - rollback: 문제가 최근 배포 직후에 시작됐고, 배포 이력과 시점이 맞으며, 직전 정상 버전이 이력에
@@ -138,9 +144,19 @@ class AnalysisResult:
     fallback_used: bool = False
     rejected_rollback_tag: str | None = None  # 배포 이력에 없어 지운 태그
     usage: Usage = field(default_factory=Usage)
+    namespace: str = PROD_NAMESPACE  # 도구로 조회한 환경
+    mixed_namespaces: bool = False  # 알림 묶음에 namespace 가 섞여 운영으로 조회했는지
 
 
 ToolboxFactory = Callable[[], AbstractAsyncContextManager[McpToolbox]]
+
+
+def target_namespace(alerts: list[Alert]) -> tuple[str, bool]:
+    """(조회할 namespace, 섞였는지). 라벨이 없으면 운영이다 (handlers 의 롤백 버튼 판단과 같다)."""
+    values = {a.labels.get("namespace") or PROD_NAMESPACE for a in alerts}
+    if len(values) == 1:
+        return values.pop(), False
+    return PROD_NAMESPACE, True
 
 
 class Analyzer:
@@ -180,7 +196,12 @@ class Analyzer:
         if toolbox.instructions:
             system += f"\n도구 서버 안내\n{toolbox.instructions}\n"
         tools = toolbox.claude_tools()
-        messages: list[dict[str, Any]] = [{"role": "user", "content": _alert_prompt(group, alerts)}]
+        namespace, mixed = target_namespace(alerts)
+        if mixed:
+            log.warning("alerts in one group have different namespaces; querying %s", namespace)
+        messages: list[dict[str, Any]] = [
+            {"role": "user", "content": _alert_prompt(group, alerts, namespace, mixed)}
+        ]
         result_usage = Usage()
         tool_calls: list[tuple[str, bool]] = []
         history_texts: list[str] = []
@@ -217,7 +238,7 @@ class Analyzer:
                         _tool_result(use.id, "도구 호출 한도를 넘어 실행하지 않았습니다", True)
                     )
                     continue
-                outcome = await toolbox.call(use.name, dict(use.input or {}))
+                outcome = await toolbox.call(use.name, dict(use.input or {}), namespace)
                 tool_calls.append((use.name, outcome.is_error))
                 log.info("tool call: %s error=%s", use.name, outcome.is_error)
                 if use.name == HISTORY_TOOL and not outcome.is_error:
@@ -245,6 +266,8 @@ class Analyzer:
             fallback_used=fallback_used,
             rejected_rollback_tag=rejected,
             usage=result_usage,
+            namespace=namespace,
+            mixed_namespaces=mixed,
         )
 
     async def _create(self, system: str, tools: list, messages: list, *, final: bool) -> Any:
@@ -268,9 +291,12 @@ class Analyzer:
         )
 
 
-def _alert_prompt(group: AlertGroup, alerts: list[Alert]) -> str:
+def _alert_prompt(
+    group: AlertGroup, alerts: list[Alert], namespace: str = PROD_NAMESPACE, mixed: bool = False
+) -> str:
     payload = {
         "now_utc": datetime.now(UTC).isoformat(timespec="seconds"),
+        "target_namespace": namespace,
         "group_labels": group.group_labels,
         "alerts": [
             {
@@ -283,9 +309,16 @@ def _alert_prompt(group: AlertGroup, alerts: list[Alert]) -> str:
         ],
     }
     return (
-        "다음 Prometheus 알림의 원인을 조사해 주세요.\n\n"
+        f"다음 Prometheus 알림의 원인을 조사해 주세요. {_scope(namespace, mixed)}\n\n"
         f"```json\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n```"
     )
+
+
+def _scope(namespace: str, mixed: bool) -> str:
+    text = f"도구는 {namespace} 환경을 조회합니다."
+    if mixed:
+        text += " 알림의 namespace 가 서로 달라 운영 기준으로 조회합니다."
+    return text
 
 
 def _unwrap(eg: BaseExceptionGroup) -> BaseException:
