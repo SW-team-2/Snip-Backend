@@ -2,11 +2,15 @@
 
 사용:
     python ci/notify.py analysis.json
+    python ci/notify.py --stage Deploy --log deploy.log   # Build · Test 통과 뒤 단계 실패 (#139)
 
 - 표준 라이브러리만 쓴다 (분석 컨테이너에 추가 설치 없음).
 - 모든 멘션(@everyone, @역할)을 끈다. 로그에 @everyone 이 섞여도 채널 전체 알림이 가지 않는다.
 - 429(요청 과다) · 5xx · 연결 오류는 1번 다시 시도한다.
 - 보내지 못해도 종료 코드는 0 이다. 빌드 결과(실패)를 바꾸지 않는다.
+- --stage 모드는 AI 분석 없이 실패 단계와 로그 끝부분만 보낸다 (#139).
+  Build · Test 통과 뒤 실패는 AI 분석 대상이 아니다 (#36 설계).
+  그래도 사람은 알아야 하므로 알림만 보낸다.
 
 환경변수
 - DISCORD_WEBHOOK_URL (필수) Jenkins Credentials 'discord-ci-webhook' 에서 주입
@@ -36,6 +40,8 @@ EMBED_TOTAL_MAX = 6000
 
 COLOR_FAILURE = 0xE5534B
 COLOR_NO_ANALYSIS = 0x9E9E9E
+COLOR_STAGE_FAILURE = 0xE8912D
+STAGE_LOG_LINES = 50
 NO_MENTIONS = {"parse": []}
 TIMEOUT_SECONDS = 10
 MAX_RETRY_WAIT = 5.0
@@ -164,6 +170,57 @@ def build_embed(analysis: dict[str, Any], env: dict[str, str] | None = None) -> 
     return _fit_total(embed)
 
 
+def build_stage_embed(
+    stage: str, log_text: str | None, env: dict[str, str] | None = None
+) -> dict[str, Any]:
+    """Build · Test 를 통과한 뒤 단계(SonarQube · Push · Deploy 등)의 실패 알림 (#139).
+
+    AI 분석 없이 실패 단계와 로그 끝 STAGE_LOG_LINES 줄만 보낸다.
+    로그는 Jenkins 콘솔과 달리 Credentials 마스킹이 안 되어 있으므로 비밀값을 가린다.
+    """
+    env = os.environ if env is None else env
+    # 표준 라이브러리만 쓰는 함수들이다 (anthropic 은 analyze_failure 안에서 필요할 때만 import)
+    from analyze_failure import redact, tail_lines
+
+    build = env.get("BUILD_NUMBER", "?")
+    branch = env.get("CI_BRANCH", "")
+    commit = env.get("GIT_COMMIT", "")[:7]
+    build_url = env.get("BUILD_URL", "")
+    stage = (stage or "").strip() or "알 수 없음"
+
+    embed: dict[str, Any] = {
+        "title": _cut(f"{stage} 단계 실패: {env.get('JOB_NAME', 'jenkins')} #{build}", TITLE_MAX),
+        "color": COLOR_STAGE_FAILURE,
+    }
+    if build_url.startswith(("http://", "https://")):
+        embed["url"] = build_url
+
+    head = (
+        f"Build · Test 는 통과했고 **{escape_md(stage)}** 단계에서 실패했습니다.\n"
+        "Build · Test 이후 실패는 AI 분석 대상이 아닙니다. Jenkins 콘솔 로그를 확인해 주세요."
+    )
+    tail = tail_lines(redact(log_text, env), STAGE_LOG_LINES) if log_text else ""
+    if tail:
+        tail = tail.replace("```", "'''")
+        title = f"\n\n**로그 끝 {STAGE_LOG_LINES}줄**\n```\n"
+        closing = "\n```"
+        # 필드 · 제목 몫을 남겨 둔다 (전체 6000자 제한)
+        room = DESCRIPTION_MAX - len(head) - len(title) - len(closing) - 200
+        if len(tail) > room:
+            # 끝부분(실패 원인)이 중요하므로 앞을 자른다
+            tail = "…" + tail[-(room - 1) :]
+        embed["description"] = f"{head}{title}{tail}{closing}"
+    else:
+        embed["description"] = f"{head}\n\n(이 단계는 로그 파일을 남기지 않습니다)"
+
+    fields = [{"name": "실패 단계", "value": _cut(escape_md(stage), 100), "inline": True}]
+    where = " · ".join(x for x in (branch, commit) if x)
+    if where:
+        fields.append({"name": "브랜치 · 커밋", "value": _cut(escape_md(where), 200)})
+    embed["fields"] = fields
+    return _fit_total(embed)
+
+
 def _embed_size(embed: dict[str, Any]) -> int:
     size = len(embed.get("title", "")) + len(embed.get("description", ""))
     size += len(embed.get("footer", {}).get("text", ""))
@@ -232,24 +289,41 @@ def _retry_after(exc: urllib.error.HTTPError) -> float:
 
 def main(argv: list[str] | None = None, *, opener: Opener = _default_opener) -> int:
     parser = argparse.ArgumentParser(description="CI 실패 분석 결과를 Discord 로 보낸다")
-    parser.add_argument("analysis_file", help="analyze_failure.py 가 만든 JSON")
+    parser.add_argument("analysis_file", nargs="?", help="analyze_failure.py 가 만든 JSON")
+    parser.add_argument("--stage", help="AI 분석 없이 보낼 실패 단계 이름 (#139)")
+    parser.add_argument("--log", help="--stage 와 함께: 끝부분을 보낼 로그 파일 (없어도 됨)")
     args = parser.parse_args(argv)
-
-    try:
-        analysis = json.loads(Path(args.analysis_file).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        analysis = {"ok": False, "error": f"분석 결과 파일을 읽지 못했습니다: {exc}"}
+    if not args.stage and not args.analysis_file:
+        parser.error("analysis_file 또는 --stage 가 필요합니다")
 
     webhook_url = os.environ.get("DISCORD_WEBHOOK_URL", "")
     if not webhook_url:
         print("DISCORD_WEBHOOK_URL 이 없어 보고를 건너뜁니다", file=sys.stderr)
         return 0
+
+    if args.stage:
+        log_text = None
+        if args.log:
+            try:
+                log_text = Path(args.log).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                log_text = None
+        embed = build_stage_embed(args.stage, log_text)
+        done = f"Discord 로 {args.stage} 단계 실패를 알렸습니다"
+    else:
+        try:
+            analysis = json.loads(Path(args.analysis_file).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            analysis = {"ok": False, "error": f"분석 결과 파일을 읽지 못했습니다: {exc}"}
+        embed = build_embed(analysis)
+        done = "Discord 로 실패 분석을 보냈습니다"
+
     try:
-        send(webhook_url, build_embed(analysis), opener=opener)
+        send(webhook_url, embed, opener=opener)
     except NotifyError as exc:
         print(f"Discord 보고 실패: {exc}", file=sys.stderr)
         return 0
-    print("Discord 로 실패 분석을 보냈습니다")
+    print(done)
     return 0
 
 
