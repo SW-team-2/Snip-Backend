@@ -261,7 +261,17 @@ if [ "$RUNTIME" = k8s ]; then
     exit 0
   fi
   echo "롤아웃 실패. 이전 ReplicaSet 으로 되돌립니다 (기존 Pod 는 계속 서비스 중)."
-  kubectl -n "$NS" logs deploy/snip-api --all-containers --tail 50 || true
+  # 실패한 새 Pod(가장 최근에 생긴 Pod)의 로그를 남긴다. deploy/snip-api 로 고르면 기존 정상 Pod 가
+  # 걸려 원인 대신 /healthz 접근 로그만 남는다 (#139). 앱 → migrate 순서: 알림은 로그 끝 50줄을 보낸다.
+  NEW_POD=$(kubectl -n "$NS" get pods -l app.kubernetes.io/name=snip-api \
+    --sort-by=.metadata.creationTimestamp -o name | tail -n1) || NEW_POD=""   # 실패해도 되돌리기는 계속
+  if [ -n "$NEW_POD" ]; then
+    echo "실패한 새 Pod: $NEW_POD"
+    kubectl -n "$NS" logs "$NEW_POD" -c snip-api --tail 15 2>/dev/null || true
+    echo "--- migrate (initContainer) ---"
+    kubectl -n "$NS" logs "$NEW_POD" -c migrate --previous --tail 30 2>/dev/null \
+      || kubectl -n "$NS" logs "$NEW_POD" -c migrate --tail 30 || true
+  fi
   kubectl -n "$NS" rollout undo deploy/snip-api
   kubectl -n "$NS" rollout status deploy/snip-api --timeout=120s || true
   exit 1
