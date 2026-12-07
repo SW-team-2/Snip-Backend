@@ -18,7 +18,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 K6_IMAGE="${K6_IMAGE:-grafana/k6:2.3.0}"              # ops/scenarios/s3-load.sh 와 같은 버전
-K6_NAME=snip-chaos-k6                                 # cleanup.sh 가 남은 컨테이너를 지운다
+K6_NAME=""                                            # begin 뒤 $K6_PREFIX-<실행 ID>. cleanup.sh 가 남은 컨테이너를 지운다
 LIST_RPS="${LIST_RPS:-20}"                            # 목록 API 초당 요청 수. 개선 전 코드는 요청마다 클릭 전체를 읽어 CPU 를 많이 쓴다
 LOAD_MINUTES="${LOAD_MINUTES:-8}"                     # 알림 조건: 5분 p95 가 2분 이상 500ms 초과
 LIST_AS="${LIST_AS:-chaos}"                           # chaos: 링크 1개인 실험 사용자 / loadtest: 링크 1만 개 사용자
@@ -130,9 +130,11 @@ main() {
   preflight
   docker image inspect "$K6_IMAGE" >/dev/null 2>&1 || docker pull -q "$K6_IMAGE" >/dev/null || die "k6 이미지를 받지 못했습니다"
   [ "$SEED" = 1 ] && { seed_sql >/dev/null || die "loadtest/seed.sql 이 없습니다 (SEED_SQL 로 경로 지정 또는 loadtest 를 함께 복사)"; }
+  [ -z "$(k6_leftovers)" ] || die "k6 컨테이너가 남아 있습니다: $(k6_leftovers)(./cleanup.sh)"
   confirm "실험 c1: 실험 DB 에 클릭 ${SEED_CLICKS}건을 넣고 목록 API 에 초당 ${LIST_RPS}건을 ${LOAD_MINUTES}분 보냅니다. 공용 서버 CPU 를 씁니다."
 
   begin c1-list-db
+  K6_NAME="$K6_PREFIX-$RUN_ID"
   trap restore EXIT
   trap 'exit 130' INT TERM
 

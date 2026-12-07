@@ -114,7 +114,7 @@ main() {
   # SCN_* 는 lib.sh 의 traffic_start 가 쓴다
   # shellcheck disable=SC2034
   read -r SCN_USER_ID SCN_LINK_ID SCN_CODE VICTIM_TOTAL < <(python3 "$C3_PY" setup --api "$API_URL" \
-    --prefix "$CHAOS_USER" --victims "$VICTIMS" --links "$LINKS_PER_VICTIM" --state "$STATE") ||
+    --prefix "$CHAOS_RUN_USER" --victims "$VICTIMS" --links "$LINKS_PER_VICTIM" --state "$STATE") ||
     die "시험 사용자를 만들지 못했습니다"
   [ -n "$SCN_CODE" ] || die "시험 사용자를 만들지 못했습니다"
   event SETUP "공격자 id=$SCN_USER_ID, 피해자 ${VICTIMS}명 · 링크 ${VICTIM_TOTAL}개 (id $(victim_ids_sql))"
