@@ -309,8 +309,10 @@ touch ~/snip-backend/chaos-deploy-history.jsonl
 # 4) 설정 검증 후 반영 (대시보드 JSON 은 30초 안에 자동 반영)
 cd ~/snip-monitoring
 docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/alloy/config.alloy
-docker compose up -d --build alloy ops-mcp ops-runner ops-agent
-docker logs --since 2m snip-alloy 2>&1 | grep -iE 'level=(error|warn)'          # forbidden 이면 1) 확인
+docker compose up -d --build ops-mcp ops-runner ops-agent
+docker compose restart alloy        # 설정 파일만 바뀌어 up 으로는 다시 만들지 않는다
+sleep 30; docker logs --since 1m snip-alloy 2>&1 | grep -iE 'level=(error|warn)'   # forbidden 이면 1) 확인
+#    재시작 직후 'context canceled', snip-db 'timestamp too old' 는 1회성이라 무시
 
 # 5) 확인
 docker exec snip-ops-mcp python -m snip_ops_mcp.try_tools get_pod_status '{"namespace": "snip-chaos"}'
