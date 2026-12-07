@@ -228,3 +228,90 @@ def test_branch_with_underscore_is_escaped():
     embed = notify.build_embed(ANALYSIS, dict(ENV, CI_BRANCH="fix/51_ci"))
     values = {f["name"]: f["value"] for f in embed["fields"]}
     assert values["브랜치 · 커밋"] == r"fix/51\_ci · 7de8613"
+
+
+# --- Build · Test 통과 뒤 단계 실패 알림 (#139) -------------------------------
+
+DEPLOY_LOG = "\n".join(
+    [f"line {i}" for i in range(1, 81)]
+    + [
+        'psycopg2.errors.NotNullViolation: column "is_public" of relation "urls"'
+        " contains null values",
+        "ANTHROPIC_API_KEY=sk-ant-abcdefghijklmnop",
+        "ssh: connect to host deploy@10.0.0.5 port 22: Connection refused",
+        "롤아웃 실패. 이전 ReplicaSet 으로 되돌립니다 (기존 Pod 는 계속 서비스 중).",
+    ]
+)
+
+
+def test_stage_embed_shows_stage_and_log_tail():
+    embed = notify.build_stage_embed("Deploy", DEPLOY_LOG, ENV)
+    assert embed["title"] == "Deploy 단계 실패: snip-backend-dev #42"
+    assert embed["url"] == ENV["BUILD_URL"]
+    assert embed["color"] == notify.COLOR_STAGE_FAILURE
+    desc = embed["description"]
+    assert "AI 분석 대상이 아닙니다" in desc
+    assert "로그 끝 50줄" in desc
+    assert "롤아웃 실패" in desc and "NotNullViolation" in desc
+    # 끝 50줄만: 앞쪽 줄은 빠진다
+    assert "line 34\n" not in desc and "line 35\n" in desc
+    assert desc.endswith("\n```")
+    names = [f["name"] for f in embed["fields"]]
+    assert names == ["실패 단계", "브랜치 · 커밋"]
+
+
+def test_stage_embed_redacts_secrets_and_server_address():
+    env = {
+        **ENV,
+        "REMOTE": "deploy@10.0.0.5",
+        "REMOTE_HOST": "10.0.0.5",
+        "CI_REDACT_ENV": "REMOTE,REMOTE_HOST",
+    }
+    desc = notify.build_stage_embed("Deploy", DEPLOY_LOG, env)["description"]
+    assert "sk-ant-abcdefghijklmnop" not in desc
+    assert "10.0.0.5" not in desc and "deploy@" not in desc
+    assert "[REDACTED]" in desc
+
+
+def test_stage_embed_without_log():
+    embed = notify.build_stage_embed("Push", None, ENV)
+    assert embed["title"].startswith("Push 단계 실패")
+    assert "로그 파일을 남기지 않습니다" in embed["description"]
+    assert "```" not in embed["description"]
+
+
+def test_stage_embed_keeps_end_of_long_log_within_limits():
+    long_log = "\n".join("x" * 300 + f" {i}" for i in range(50)) + "\nLAST LINE ``` here"
+    embed = notify.build_stage_embed("Deploy", long_log, ENV)
+    desc = embed["description"]
+    assert len(desc) <= notify.DESCRIPTION_MAX
+    assert notify._embed_size(embed) <= notify.EMBED_TOTAL_MAX
+    # 앞을 자르고 마지막 줄(실패 원인)은 남긴다. 코드 블록은 깨지지 않는다
+    assert "LAST LINE ''' here" in desc
+    assert desc.count("```") == 2
+
+
+def test_main_stage_mode_sends_without_analysis(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", WEBHOOK)
+    log = tmp_path / "deploy.log"
+    log.write_text(DEPLOY_LOG, encoding="utf-8")
+    opener = FakeOpener(204)
+    assert notify.main(["--stage", "Deploy", "--log", str(log)], opener=opener) == 0
+    assert "Deploy 단계 실패를 알렸습니다" in capsys.readouterr().out
+    sent = json.loads(opener.requests[0].data)
+    assert sent["embeds"][0]["title"].startswith("Deploy 단계 실패")
+    assert sent["allowed_mentions"] == {"parse": []}
+
+
+def test_main_stage_mode_missing_log_still_sends(tmp_path, monkeypatch):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", WEBHOOK)
+    opener = FakeOpener(204)
+    missing = str(tmp_path / "nope.log")
+    assert notify.main(["--stage", "Push", "--log", missing], opener=opener) == 0
+    sent = json.loads(opener.requests[0].data)
+    assert "로그 파일을 남기지 않습니다" in sent["embeds"][0]["description"]
+
+
+def test_main_requires_analysis_file_or_stage():
+    with pytest.raises(SystemExit):
+        notify.main([])

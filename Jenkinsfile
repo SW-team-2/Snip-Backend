@@ -4,6 +4,7 @@
 //   runtime 'k8s' 는 ops/k8s/app 매니페스트가 클러스터에 적용되어 있어야 한다 (ops/k8s/README.md).
 //   demo/* → 시연(demo): Build · Test 까지만 실행 (Push · Deploy 없음). 일부러 실패시키는 시연용이며 main 에 머지하지 않는다.
 // Build · Test 가 실패하면 ci.log 를 Claude API 로 분석해 Discord 로 보고한다 (ci/README.md, #36)
+// 그 뒤 단계(SonarQube · Quality Gate · Push · Deploy)가 실패하면 AI 분석 없이 단계 · 로그 끝만 알린다 (#139)
 def TARGETS = [
     'deploy': [name: 'prod', port: '8000', project: 'snip',     dir: 'snip-backend',     envCredential: 'snip-backend-env',     runtime: 'k8s'    ],
     'main'  : [name: 'dev',  port: '8888', project: 'snip-dev', dir: 'snip-backend-dev', envCredential: 'snip-backend-env-dev', runtime: 'k8s'],
@@ -33,7 +34,7 @@ pipeline {
             steps {
                 script {
                     // 이전 빌드의 로그가 섞이지 않게 비운다 (Build · Test 출력은 ci.log 에 모은다)
-                    sh 'rm -f ci.log ci-failure.log ci.passed analysis.json junit.xml'
+                    sh 'rm -f ci.log ci-failure.log ci.passed analysis.json junit.xml deploy.log'
 
                     def branch = (env.GIT_BRANCH ?: '').replaceFirst('^origin/', '')
                     def t = TARGETS[branch]
@@ -80,6 +81,7 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
                 // 커버리지 결과(coverage.xml)는 SonarQube 가 읽을 수 있게 작업 폴더로 꺼내 온다.
                 // (/app 은 root 소유라 쓰기가 안 되므로 결과 파일은 /tmp 에 만든다)
                 // 출력은 ci.log 에도 남긴다. 통과하면 ci.passed 를 만들어, 뒤 단계(Push · Deploy) 실패는 AI 분석 대상에서 뺀다.
+                // (뒤 단계 실패는 AI 분석 없이 알림만 보낸다. post failure, #139)
                 // 테스트별 결과(junit.xml)도 꺼내 온다. 실패하면 AI 분석이 로그 대신 실패 테스트별 traceback 을 읽는다.
                 // 테스트 DB 는 빌드마다 새로 띄우는 Postgres (운영과 같은 postgres:16, 데이터는 메모리에만) (#46).
                 // 빌드 전용 네트워크로 pytest 컨테이너와 연결하고, 성공 · 실패와 관계없이 모두 지운다.
@@ -141,6 +143,7 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
             when { expression { env.DEPLOY_ENV == 'dev' } }
             steps {
                 script {
+                    env.CI_FAILED_STAGE = 'SonarQube Analysis'   // 실패 알림에 쓸 단계 이름 (#139)
                     // 'sonar', 'sonarqube' 는 Jenkins 관리 → Tools / System 에 등록한 이름
                     def scannerHome = tool 'sonar'
                     // 서버 URL·토큰은 withSonarQubeEnv 가 주입 (콘솔 로그에서도 마스킹)
@@ -157,6 +160,7 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
             steps {
                 // SonarQube 가 웹훅으로 결과를 알려줄 때까지 대기.
                 // abortPipeline: false → 기준 미달이어도 배포는 진행 (결과만 기록). true 로 바꾸면 배포를 막는다.
+                script { env.CI_FAILED_STAGE = 'Quality Gate' }
                 timeout(time: 5, unit: 'MINUTES') {
                     waitForQualityGate abortPipeline: false
                 }
@@ -168,6 +172,7 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
             when { expression { env.DEPLOY_ENV != 'demo' } }
             steps {
                 script {
+                    env.CI_FAILED_STAGE = 'Push'
                     docker.withRegistry('https://index.docker.io/v1/', DOCKERHUB_CREDENTIALS) {
                         def img = docker.image("${IMAGE_NAME}:${env.IMAGE_TAG}")
                         img.push()                   // :dev-빌드번호 / :prod-빌드번호
@@ -182,16 +187,20 @@ docker build --pull -t "$IMAGE_NAME:$IMAGE_TAG" . 2>&1 | tee -a ci.log
         stage('Deploy') {
             when { expression { env.DEPLOY_ENV != 'demo' } }
             steps {
+                script { env.CI_FAILED_STAGE = 'Deploy' }
                 // .env와 팀 서버 접속 정보는 Jenkins Credentials에서만 관리 (빌드 로그에는 **** 로 마스킹)
+                // 출력은 deploy.log 에도 남긴다. 실패하면 끝 50줄을 Discord 로 보낸다 (#139).
+                // pipefail 이 없으면 배포가 실패해도 tee 의 성공 코드로 가려진다.
+                // (bash 로 실행하므로 Jenkins 기본 sh -x 명령 출력이 없다 → deploy.log 에 비밀값이 든 명령줄이 남지 않음)
                 withCredentials([
                     file(credentialsId: env.DEPLOY_ENV_CREDENTIAL, variable: 'ENV_FILE'),
                     string(credentialsId: 'team-server-target', variable: 'REMOTE'),
                     string(credentialsId: 'anthropic-api-key', variable: 'ANTHROPIC_API_KEY')
                 ]) {
                     sshagent(credentials: ['admin']) {
-                        sh '''
-set -eu
-
+                        sh '''#!/bin/bash
+set -euo pipefail
+{
 # compose 파일·배포 도구와 .env(+ 이번 배포의 이미지·포트·프로젝트 이름)를 팀 서버로 전송
 # deployctl.sh: 배포 이력 기록 · 롤백 (ops/scripts/README.md)
 ssh "$REMOTE" "mkdir -p ${DEPLOY_DIR}"
@@ -282,6 +291,7 @@ exit 1
 }
 exit 1
 ENDSSH
+} 2>&1 | tee -a deploy.log
 '''
                     }
                 }
@@ -298,6 +308,7 @@ ENDSSH
             echo 'Docker Hub 기반 배포 파이프라인 실행 완료.'
         }
         // Build · Test 가 실패하면 Claude API 로 원인을 분석해 Discord 로 보고한다 (ci/README.md, #36).
+        // Build · Test 를 통과한 뒤 단계가 실패하면 AI 분석 없이 실패 단계 · 로그 끝 50줄만 알린다 (#139).
         // 분석·보고가 실패해도 빌드 결과(실패)는 바뀌지 않는다.
         failure {
             script {
@@ -306,7 +317,25 @@ ENDSSH
                     return
                 }
                 if (fileExists('ci.passed')) {
-                    echo 'AI 실패 분석 건너뜀: Build · Test 는 통과했고 이후 단계에서 실패했습니다.'
+                    // #36 설계: 이 경우 AI 분석은 하지 않는다 (코드 · 테스트 실패 분석이 목적). 알림만 보낸다.
+                    echo "AI 실패 분석 건너뜀: Build · Test 는 통과했고 ${env.CI_FAILED_STAGE ?: '이후'} 단계에서 실패했습니다. 알림만 보냅니다."
+                    try {
+                        withCredentials([
+                            string(credentialsId: 'discord-ci-webhook', variable: 'DISCORD_WEBHOOK_URL'),
+                            string(credentialsId: 'team-server-target', variable: 'REMOTE')
+                        ]) {
+                            // ssh 오류 메시지에 섞일 수 있는 서버 주소(user@host, host)를 로그에서 가린다.
+                            // bash 로 실행해 sh -x 명령 출력을 끈다 (host 만 따로 떼면 Jenkins 마스킹이 안 걸림)
+                            sh '''#!/bin/bash
+export REMOTE_HOST="${REMOTE#*@}"
+export CI_REDACT_ENV=REMOTE,REMOTE_HOST
+bash ci/run_stage_notify.sh "${CI_FAILED_STAGE:-알 수 없음}" deploy.log \
+  || echo "단계 실패 알림을 보내지 못했습니다 (빌드 결과에는 영향 없음)"
+'''
+                        }
+                    } catch (err) {
+                        echo "단계 실패 알림 오류 (빌드 결과에는 영향 없음): ${err}"
+                    }
                     return
                 }
                 try {
