@@ -37,8 +37,13 @@ class FakeUpstream:
             return httpx2.Response(200, json={"data": {"result": self.loki_result}})
         if host == "prom":
             query = request.url.params["query"]
+            end = float(request.url.params["end"])
             for key, result in self.prom_results.items():
                 if key in query:
+                    # 테스트 데이터의 시각은 질의 끝(end) 기준 상대 초 (0 = 끝, -60 = 1분 전)
+                    result = [
+                        {**s, "values": [[end + ts, v] for ts, v in s["values"]]} for s in result
+                    ]
                     return httpx2.Response(
                         200, json={"status": "success", "data": {"result": result}}
                     )
@@ -334,20 +339,40 @@ def test_deployment_history_without_file_explains(server, upstream, history_file
 
 
 def test_summarize_ignores_nan():
-    assert summarize([math.nan, 0.1, 0.3, math.nan]) == {
+    points = [(60.0, math.nan), (120.0, 0.1), (180.0, 0.3), (240.0, math.nan)]
+    assert summarize(points) == {
         "current": 0.3,
+        "last_at": "1970-01-01T00:03:00+00:00",  # NaN 이 아닌 마지막 점
+        "ended": False,
         "min": 0.1,
         "max": 0.3,
         "avg": 0.2,
     }
-    assert summarize([math.nan]) == {"current": None, "min": None, "max": None, "avg": None}
+    assert summarize([(60.0, math.nan)]) == {
+        "current": None,
+        "last_at": None,
+        "ended": True,
+        "min": None,
+        "max": None,
+        "avg": None,
+    }
+
+
+def test_summarize_marks_series_ended_before_cutoff():
+    points = [(100.0, 1.9), (200.0, 2.0)]
+
+    assert summarize(points, stale_before=200.0)["ended"] is False  # 경계는 살아 있음
+    ended = summarize(points, stale_before=200.5)
+    assert ended["ended"] is True
+    assert ended["current"] is None
+    assert (ended["max"], ended["avg"]) == (2.0, 1.95)  # 과거 규모는 남긴다
 
 
 def test_service_metrics_latency_by_route(server, upstream):
     upstream.prom_results["snip_http_request_duration_seconds_bucket"] = [
         {
             "metric": {"path": "/{code}", "job": "snip-api", "instance": "snip-api:8000"},
-            "values": [[1, "0.05"], [2, "NaN"], [3, "0.4"]],
+            "values": [[-360, "0.05"], [-180, "NaN"], [0, "0.4"]],
         },
     ]
 
@@ -355,24 +380,25 @@ def test_service_metrics_latency_by_route(server, upstream):
 
     assert data["unit"] == "seconds"
     assert data["step_seconds"] == 180  # 180분 / 60개 점
-    assert data["series"] == [
-        {
-            "series": "by_route",
-            "labels": {"path": "/{code}"},
-            "current": 0.4,
-            "min": 0.05,
-            "max": 0.4,
-            "avg": 0.225,
-        }
-    ]
+    [series] = data["series"]
+    assert series.pop("last_at") == data["end"]
+    assert series == {
+        "series": "by_route",
+        "labels": {"path": "/{code}"},
+        "current": 0.4,
+        "ended": False,
+        "min": 0.05,
+        "max": 0.4,
+        "avg": 0.225,
+    }
 
 
 def test_service_metrics_db_pool_runs_both_queries(server, upstream):
     upstream.prom_results["snip_db_pool_connections_in_use"] = [
-        {"metric": {}, "values": [[1, "3"], [2, "15"]]}
+        {"metric": {}, "values": [[-30, "3"], [0, "15"]]}
     ]
     upstream.prom_results["snip_db_pool_connections_max"] = [
-        {"metric": {}, "values": [[1, "15"], [2, "15"]]}
+        {"metric": {}, "values": [[-30, "15"], [0, "15"]]}
     ]
 
     data = payload(call(server, "get_service_metrics", {"metric": "db_pool"}))
@@ -382,6 +408,43 @@ def test_service_metrics_db_pool_runs_both_queries(server, upstream):
         ("in_use", 15.0),
         ("max", 15.0),
     ]
+
+
+def test_service_metrics_ended_series_has_no_current(server, upstream):
+    # 2026-12-07 snip-chaos: Pod 재시작으로 이전 Pod 의 500 시리즈가 50분 전에 끊겼다
+    upstream.prom_results["snip_http_requests_total"] = [
+        {"metric": {"status": "500"}, "values": [[-3060, "1.8"], [-3000, "1.93"]]},
+        {"metric": {"status": "200"}, "values": [[-3060, "0.2"], [-60, "0.5"], [0, "0.4"]]},
+    ]
+
+    data = payload(
+        call(
+            server,
+            "get_service_metrics",
+            {"metric": "status_codes", "minutes": 60, "namespace": "snip-chaos"},
+        )
+    )
+
+    assert data["step_seconds"] == 60
+    by_status = {s["labels"]["status"]: s for s in data["series"]}
+    old = by_status["500"]
+    assert (old["ended"], old["current"], old["max"]) == (True, None, 1.93)
+    assert old["last_at"] < data["end"]
+    live = by_status["200"]
+    assert (live["ended"], live["current"]) == (False, 0.4)
+    assert live["last_at"] == data["end"]
+
+
+def test_service_metrics_series_within_two_steps_is_live(server, upstream):
+    # 마지막 점이 1 step(30초) 늦어도 끊긴 것으로 보지 않는다
+    upstream.prom_results["snip_unhandled_exceptions_total"] = [
+        {"metric": {"exc_type": "ProgrammingError"}, "values": [[-60, "3"], [-30, "4"]]},
+    ]
+
+    data = payload(call(server, "get_service_metrics", {"metric": "unhandled_exceptions"}))
+
+    [series] = data["series"]
+    assert (series["ended"], series["current"]) == (False, 4.0)
 
 
 def test_service_metrics_rejects_unknown_metric(server, upstream):
