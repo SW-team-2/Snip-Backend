@@ -213,7 +213,8 @@ PHASES="a" MODE=before ./c4-db-restore.sh                       # 단계 하나�
 - **실험 환경의 데이터를 모두 지운다. 다른 실험(c1 · c2 · c3 · c5)을 끝낸 뒤 마지막에 실행한다.** c1 의 대량 데이터도 지워지므로 c1 을 다시 돌릴 때는 `SEED=1`(기본)로 다시 채운다.
 - a: `clicks` · `urls` · `users` · `alembic_version` 테이블 삭제. b: `snip-db` 를 내리고 PVC `data-snip-db-0` 삭제 → 빈 DB 로 다시 시작.
 - 단계마다 실험 링크를 새로 만들고 트래픽(클릭 쓰기)을 흘린 상태에서 장애를 만든다. 데이터가 사라지면 실험 링크도 없으므로 복구는 `/healthz` 로 확인한다.
-- 복구: before 는 백업이 없어 API 재시작(마이그레이션)으로 빈 테이블만 만든다. after 는 `c4-restore-job.yaml` 로 가장 최근 백업에서 복원한다.
+- 복구: before 는 백업이 없어 API 재시작(마이그레이션)으로 빈 테이블만 만든다. after 는 `c4-restore-job.yaml` 로 복원한다. 파일은 `RESTORE_FILE`(파일 이름)로 지정하고, 비우면 최근 백업부터 alembic_version 데이터가 들어 있는 첫 파일을 고른다.
+- 백업 검사(`c4-backup.yaml`): 테이블이 없으면 백업하지 않고, 직전 백업보다 urls 가 절반 아래로 줄면 `.suspect` 로 따로 둔다(둘 다 Job 실패). 장애 중 백업이 정상 백업을 밀어내지 않게 하기 위해서다. 의도한 대량 삭제 뒤에는 `kubectl -n snip-chaos set env cronjob/snip-db-backup ALLOW_DROP=1` 로 한 번 허용하고 `ALLOW_DROP-` 로 되돌린다.
 - 결과 파일 끝 **c4 측정** 표: 단계별 복구 시간(RTO), 장애 직전 → 복구 뒤 행 수(users · urls · clicks), 마지막 백업 이후 시간(RPO), 복원한 백업 파일.
 - 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
 

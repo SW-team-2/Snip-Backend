@@ -23,6 +23,7 @@ PHASE_ALERT_TIMEOUT="${PHASE_ALERT_TIMEOUT:-180}"
 PHASE_GAP_SECONDS="${PHASE_GAP_SECONDS:-60}"
 BACKUP_NOW="${BACKUP_NOW:-0}"                         # after 에서 1 이면 장애 직전에 백업을 하나 더 만든다 (RPO 가 거의 0)
 RESTORE_JOB="$CHAOS_DIR/c4-restore-job.yaml"
+RESTORE_FILE="${RESTORE_FILE:-}"                      # after 에서 복원할 백업 파일 이름. 비우면 복원 Job 이 자동 선택
 
 SUMMARY=""
 DB_SCALED_DOWN=0
@@ -79,9 +80,10 @@ recover() {
   if [ "$MODE" = after ]; then
     [ -f "$RESTORE_JOB" ] || die "c4-restore-job.yaml 이 없습니다"
     kc delete job snip-db-restore --ignore-not-found >/dev/null
-    kubectl apply -f "$RESTORE_JOB" >/dev/null
+    # RESTORE_FILE 이 있으면 복원 Job 의 BACKUP_FILE 값을 채워 적용한다
+    sed "/name: BACKUP_FILE/{n;s|value: \"\"|value: \"$RESTORE_FILE\"|}" "$RESTORE_JOB" | kubectl apply -f - >/dev/null
     if kc wait --for=condition=complete job/snip-db-restore --timeout=600s >/dev/null; then
-      event DB_RESTORED "$(kc logs job/snip-db-restore | awk '/^RESTORE_FROM /{print "백업에서 복원:", $2}')"
+      event DB_RESTORED "$(kc logs job/snip-db-restore | awk '/^SKIP /{s=s" 건너뜀 "$2} /^RESTORE_FROM /{r="백업에서 복원: "$2} END{print r s}')"
     else
       event RESTORE_FAILED "복원 Job 실패: $(kc logs job/snip-db-restore 2>&1 | tail -3 | tr '\n' ' ')"
     fi
