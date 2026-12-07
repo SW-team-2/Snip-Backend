@@ -96,6 +96,7 @@ def cmd_attack(args) -> None:
         "deleted": 0,
         "delete_rejected": 0,
         "first_delete": None,
+        "last_delete": None,
         "statuses": {},
     }
     for uid in range(lo, hi + 1):
@@ -118,6 +119,7 @@ def cmd_attack(args) -> None:
             if status == 204:
                 result["deleted"] += 1
                 result["first_delete"] = result["first_delete"] or time.time()
+                result["last_delete"] = time.time()
             else:
                 result["delete_rejected"] += 1
             time.sleep(args.delay)

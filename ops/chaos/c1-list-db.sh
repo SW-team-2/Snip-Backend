@@ -64,6 +64,8 @@ export const options = {
     },
   },
   summaryTrendStats: ["avg", "p(50)", "p(95)", "p(99)", "max"],
+  // 성공한 요청만의 응답 시간을 요약 파일에 남기려고 건다 (항상 통과한다)
+  thresholds: { "http_req_duration{expected_response:true}": ["max>=0"] },
 };
 // 프론트와 같은 요청 (생성일 내림차순, 한 번에 100개)
 export default function () {
@@ -93,7 +95,8 @@ try:
     m = json.load(open(sys.argv[1]))["metrics"]
 except (OSError, ValueError, KeyError):
     print("- - - - - - -"); sys.exit()
-d = m.get("http_req_duration", {})
+# 응답 시간은 성공한 요청만 본다. 실패(시간 초과 · 연결 오류)는 0ms 로 섞여 p50 을 끌어내린다.
+d = m.get("http_req_duration{expected_response:true}") or m.get("http_req_duration", {})
 f = m.get("http_req_failed", {}).get("value", 0) * 100
 reqs = m.get("http_reqs", {}).get("count", 0)
 dropped = m.get("dropped_iterations", {}).get("count", 0)
@@ -110,15 +113,15 @@ restore() {
   cleanup_data
   if [ -n "$EVENTS" ]; then
     read -r p50 p95 p99 max failed reqs dropped < <(k6_numbers)
-    event MEASURE "목록 API p50 ${p50}ms · p95 ${p95}ms · p99 ${p99}ms, 실패 ${failed}%, 요청 ${reqs} (처리 못 함 ${dropped})"
-    finish
-    out="${EVENTS%.events.tsv}.md"
+    event MEASURE "목록 API (성공한 요청) p50 ${p50}ms · p95 ${p95}ms · p99 ${p99}ms, 실패 ${failed}%, 요청 ${reqs} (처리 못 함 ${dropped})"
+    out="${EVENTS%.events.tsv}.measure.md"   # finish 가 결과 끝에 붙인다 (timeline.sh 로 다시 만들어도 남음)
     {
       printf '\n## c1 측정 (k6: 목록 API 초당 %s건 × %s분, 사용자 %s)\n\n' "$LIST_RPS" "$LOAD_MINUTES" "$LIST_AS"
       printf '| p50 | p95 | p99 | 최대 | 실패율 | 요청 수 | 처리 못 한 요청 |\n|---|---|---|---|---|---|---|\n'
       printf '| %sms | %sms | %sms | %sms | %s%% | %s | %s |\n' "$p50" "$p95" "$p99" "$max" "$failed" "$reqs" "$dropped"
-      printf '\n합격 기준(loadtest/README.md): 목록 p95 500ms, 에러율 1%% 미만.\n'
-    } >>"$out"
+      printf '\n응답 시간은 성공한 요청 기준(k6 expected_response:true). 합격 기준(loadtest/README.md): 목록 p95 500ms, 에러율 1%% 미만.\n'
+    } >"$out"
+    finish
   fi
   exit "$rc"
 }

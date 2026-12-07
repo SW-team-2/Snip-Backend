@@ -21,6 +21,7 @@ source "$(dirname "$0")/lib.sh"
 PHASES="${PHASES:-a b}"
 PHASE_ALERT_TIMEOUT="${PHASE_ALERT_TIMEOUT:-180}"
 PHASE_GAP_SECONDS="${PHASE_GAP_SECONDS:-60}"
+PHASE_ALERT_CLEAR="${PHASE_ALERT_CLEAR:-300}"   # 다음 단계 전에 이전 단계 경보가 풀리기를 기다리는 최대 시간(초)
 BACKUP_NOW="${BACKUP_NOW:-0}"                         # after 에서 1 이면 장애 직전에 백업을 하나 더 만든다 (RPO 가 거의 0)
 RESTORE_JOB="$CHAOS_DIR/c4-restore-job.yaml"
 
@@ -117,7 +118,8 @@ run_phase() {
     a) fault_drop_tables ;;
     b) fault_delete_volume ;;
   esac
-  if ALERT_TIMEOUT=$PHASE_ALERT_TIMEOUT wait_alert SnipChaosHigh5xxRate; then
+  # 이전 단계에서 울려 아직 firing 인 경보는 이번 장애의 탐지로 세지 않는다
+  if ALERT_TIMEOUT=$PHASE_ALERT_TIMEOUT wait_alert SnipChaosHigh5xxRate "$fault_at"; then
     wait_report "$fault_at" || true
   fi
   recover
@@ -127,6 +129,22 @@ run_phase() {
   [ -n "$bk_epoch" ] && rpo="$(((from - bk_epoch) / 60))분 $(((from - bk_epoch) % 60))초"
   event MEASURE "$phase: 복구 $((to - from))초, 복구 뒤 users $a_users · urls $a_urls · clicks $a_clicks"
   SUMMARY+="| $phase | $((to - from))초 | $b_users → $a_users | $b_urls → $a_urls | $b_clicks → $a_clicks | $rpo | ${bk:-없음} |"$'\n'
+}
+
+# 이전 단계의 경보(pending · firing)가 풀릴 때까지 기다린다. 풀리기 전에 다음 장애를 내면
+# 같은 경보가 이어져 새 경보 · AI 보고가 생기지 않는다 (12/7 before-b).
+wait_alert_cleared() {
+  local name=$1 deadline=$((SECONDS + PHASE_ALERT_CLEAR)) n
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    n=$(prom_query "count(ALERTS{alertname=\"$name\",namespace=\"$NAMESPACE\"})" |
+      python3 -c 'import json,sys; r=json.load(sys.stdin)["data"]["result"]; print(r[0]["value"][1] if r else 0)' 2>/dev/null) || n=""
+    if [ "$n" = 0 ]; then
+      event ALERT_CLEARED "$name 해제 확인"
+      return 0
+    fi
+    sleep 10
+  done
+  event ALERT_NOT_CLEARED "$name 이 ${PHASE_ALERT_CLEAR}초 안에 풀리지 않음 (다음 단계 탐지는 activeAt 으로만 구분)"
 }
 
 restore() {
@@ -145,14 +163,14 @@ restore() {
   traffic_stop
   cleanup_data
   if [ -n "$EVENTS" ]; then
-    finish
-    out="${EVENTS%.events.tsv}.md"
+    out="${EVENTS%.events.tsv}.measure.md"   # finish 가 결과 끝에 붙인다 (timeline.sh 로 다시 만들어도 남음)
     {
       printf '\n## c4 측정\n\n'
       printf '| 단계 | 복구 시간 (RTO) | users | urls | clicks | 마지막 백업 이후 (RPO) | 복원한 백업 |\n|---|---|---|---|---|---|---|\n'
       printf '%s' "$SUMMARY"
       printf '\n행 수는 장애 직전 → 복구 뒤. 복구 시간은 장애 시작부터 /healthz 정상 응답까지.\n'
-    } >>"$out"
+    } >"$out"
+    finish
   fi
   exit "$rc"
 }
@@ -174,6 +192,7 @@ main() {
     case "$p" in a | b) ;; *) die "PHASES 는 a b 중에서 고릅니다 (PHASES=$PHASES)" ;; esac
     if [ "$first" = 0 ]; then
       traffic_stop
+      wait_alert_cleared SnipChaosHigh5xxRate
       log "다음 단계 전 정상 트래픽 ${PHASE_GAP_SECONDS}초"
     fi
     # 데이터가 사라졌을 수 있으므로 단계마다 실험 링크를 새로 만들고 트래픽(클릭 쓰기)을 다시 시작한다

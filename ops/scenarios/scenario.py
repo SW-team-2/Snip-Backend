@@ -4,7 +4,7 @@
   python3 scenario.py link     --api URL --name 이름          → "user_id link_id code" 출력
   python3 scenario.py traffic  --api URL --code C --link-id N --user-id N [--rps 2]
                                                          (종료될 때까지 보낸다)
-  python3 scenario.py wait-alert  --name 알림 [--timeout 초]   → firing 시각 출력
+  python3 scenario.py wait-alert  --name 알림 [--timeout 초] [--since UTC시각]   → firing 시각 출력
   python3 scenario.py wait-report --since ISO [--timeout 초]   → Discord 보고 시각 출력
   python3 scenario.py wait-healthy --api URL [--code C] [--max-latency 0.3] [--timeout 초]
                                                          → 복구 확인
@@ -142,7 +142,11 @@ def cmd_wait_alert(args) -> None:
     while time.monotonic() < deadline:
         for alert in prom_get("/api/v1/alerts").get("data", {}).get("alerts", []):
             if alert["labels"].get("alertname") == args.name and alert["state"] == "firing":
-                print(alert.get("activeAt", ""))
+                at = alert.get("activeAt", "")
+                # --since: 그 시각 뒤에 시작된 알림만 (이전 장애에서 아직 firing 인 알림은 건너뜀). 둘 다 UTC ISO 라 초 단위로 비교
+                if args.since and at[:19] < args.since[:19]:
+                    continue
+                print(at)
                 return
         time.sleep(10)
     sys.exit(1)
@@ -340,6 +344,7 @@ def main() -> None:
     s = sub.add_parser("wait-alert")
     s.add_argument("--name", required=True)
     s.add_argument("--timeout", type=int, default=600)
+    s.add_argument("--since", default="", help="이 시각(UTC ISO) 뒤에 시작된 알림만 인정")
     s = sub.add_parser("wait-report")
     s.add_argument("--since", required=True)
     s.add_argument("--timeout", type=int, default=600)
