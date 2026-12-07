@@ -7,6 +7,7 @@ ops-agent 는 경보의 namespace 라벨을 이 인자에 넣는다 (AI 가 고�
 """
 
 import json
+import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -37,6 +38,8 @@ Snip(단축 URL 서비스, FastAPI + PostgreSQL, 쿠버네티스)의 장애 분�
 경보의 namespace 와 같은 환경을 조회해야 한다. 다른 환경의 결과는 근거로 쓰지 않는다.
 시각은 모두 UTC. 앱 로그의 route 는 라우트 템플릿(예: /{code} 는 단축 코드 리다이렉트)이다.
 배포 이미지 태그는 운영 prod-<Jenkins 빌드 번호>, 실험 환경 dev-<빌드 번호>(main 빌드) 형식이다.
+지표 시리즈의 ended=true 는 last_at 이후 끊긴 시리즈다.
+그 값(에러 등)이 지금도 이어진다고 보지 않는다.
 """
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
@@ -64,6 +67,8 @@ _J = 'job="snip-api"'
 METRIC_JOBS = {PROD_NAMESPACE: "snip-api", "snip-chaos": "snip-chaos-api"}
 # 모든 시리즈에 같은 값이라 정보가 없는 라벨. 결과에서 뺀다.
 _DROP_LABELS = frozenset({"__name__", "job", "instance", "env"})
+# 마지막 점이 질의 끝보다 이 step 수 넘게 앞서면 끊긴 시리즈 (살아 있으면 끝 시각에 점이 있다)
+_STALE_STEPS = 2
 
 
 @dataclass(frozen=True)
@@ -368,20 +373,29 @@ def build_server(
     ) -> dict[str, Any]:
         """Prometheus 에서 미리 정한 지표 하나를 조회해 시리즈별 요약값을 돌려준다.
 
-        요약값: current(마지막 값), min, max, avg. 값이 없는 구간(요청 없음)은 계산에서 뺀다.
+        요약값: current(지금 값), last_at(마지막 점 시각), ended, min, max, avg.
+        값이 없는 구간(요청 없음)은 계산에서 뺀다.
+        ended=true 면 last_at 이후 값이 없는 끊긴 시리즈다 (Pod 재시작으로 이전 Pod 의 시리즈가
+        사라졌거나 요청이 없음). current 는 null 이고, 지금 그 상태가 이어지는 근거가 아니다.
         장애 시작 시점·규모를 볼 때는 minutes 를 넉넉히 잡고 max 와 current 를 비교한다.
         """
         preset = METRICS[metric]
         step = max(15, minutes * 60 // 60)  # 시리즈당 최대 60개 점
+        end = time.time()
+        stale_before = end - _STALE_STEPS * step
         series_out = []
         for name, expr in preset.queries:
             try:
-                series = await prometheus.query_range(metric_query(expr, namespace), minutes, step)
+                series = await prometheus.query_range(
+                    metric_query(expr, namespace), minutes, step, end
+                )
             except BackendError as exc:
                 raise ToolError(str(exc)) from exc
-            for labels, values in series:
+            for labels, points in series:
                 labels = {k: v for k, v in labels.items() if k not in _DROP_LABELS}
-                series_out.append({"series": name, "labels": labels, **summarize(values)})
+                series_out.append(
+                    {"series": name, "labels": labels, **summarize(points, stale_before)}
+                )
         return {
             "namespace": namespace,
             "metric": metric,
@@ -389,6 +403,7 @@ def build_server(
             "unit": preset.unit,
             "minutes": minutes,
             "step_seconds": step,
+            "end": datetime.fromtimestamp(end, UTC).isoformat(timespec="seconds"),
             "series": series_out,
         }
 

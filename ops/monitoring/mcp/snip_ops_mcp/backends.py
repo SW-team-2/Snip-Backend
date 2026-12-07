@@ -6,6 +6,7 @@
 import json
 import math
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -185,10 +186,11 @@ class Prometheus:
         self.base_url = base_url.rstrip("/")
 
     async def query_range(
-        self, expr: str, minutes: int, step_seconds: int
-    ) -> list[tuple[dict[str, str], list[float]]]:
-        """(라벨, 시간순 값 목록). NaN 은 빼지 않고 그대로 둔다."""
-        end = time.time()
+        self, expr: str, minutes: int, step_seconds: int, end: float | None = None
+    ) -> list[tuple[dict[str, str], list[tuple[float, float]]]]:
+        """(라벨, 시간순 (시각, 값) 목록). 시각은 epoch 초. NaN 은 빼지 않고 그대로 둔다."""
+        if end is None:
+            end = time.time()
         body = await _get_json(
             self.client,
             "Prometheus",
@@ -201,21 +203,42 @@ class Prometheus:
         if body.get("status") != "success":
             raise BackendError(f"Prometheus 질의 실패: {body.get('error', body)}")
         return [
-            (series.get("metric", {}), [float(v) for _, v in series.get("values", [])])
+            (
+                series.get("metric", {}),
+                [(float(ts), float(v)) for ts, v in series.get("values", [])],
+            )
             for series in body["data"]["result"]
         ]
 
 
-def summarize(values: list[float]) -> dict[str, float | None]:
-    """시계열을 AI 가 읽기 쉬운 요약값으로 줄인다. NaN(요청 없음 등)은 계산에서 뺀다."""
-    finite = [v for v in values if not math.isnan(v) and not math.isinf(v)]
+def summarize(
+    points: list[tuple[float, float]], stale_before: float | None = None
+) -> dict[str, Any]:
+    """시계열을 AI 가 읽기 쉬운 요약값으로 줄인다. NaN(요청 없음 등)은 계산에서 뺀다.
+
+    마지막 점이 stale_before(epoch 초)보다 이전이면 끊긴 시리즈(ended)로 보고 current 를 비운다.
+    Pod 재시작으로 이전 Pod 의 시리즈가 사라져도 range 질의에는 과거 점이 남기 때문이다.
+    """
+    finite = [(ts, v) for ts, v in points if not math.isnan(v) and not math.isinf(v)]
     if not finite:
-        return {"current": None, "min": None, "max": None, "avg": None}
+        return {
+            "current": None,
+            "last_at": None,
+            "ended": True,
+            "min": None,
+            "max": None,
+            "avg": None,
+        }
+    values = [v for _, v in finite]
+    last_ts = finite[-1][0]
+    ended = stale_before is not None and last_ts < stale_before
     return {
-        "current": _round(finite[-1]),
-        "min": _round(min(finite)),
-        "max": _round(max(finite)),
-        "avg": _round(sum(finite) / len(finite)),
+        "current": None if ended else _round(values[-1]),
+        "last_at": datetime.fromtimestamp(last_ts, UTC).isoformat(timespec="seconds"),
+        "ended": ended,
+        "min": _round(min(values)),
+        "max": _round(max(values)),
+        "avg": _round(sum(values) / len(values)),
     }
 
 
