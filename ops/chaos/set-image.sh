@@ -49,6 +49,7 @@ main() {
   [ -n "$arg" ] || usage
 
   guard_target
+  chaos_lock "set-image.sh $arg"   # 실험 중에는 이미지를 바꾸지 않는다 (#134)
   local from image
   from=$(api_image)
   [ -n "$from" ] || die "deploy/snip-api 를 찾지 못했습니다 ($NAMESPACE)"

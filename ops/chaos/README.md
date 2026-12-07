@@ -58,6 +58,9 @@ docker exec snip-prometheus wget -qO- http://localhost:9090/api/v1/rules | grep 
 
 실험끼리는 **알림이 해결된 뒤**(보통 5분 안팎) 실행한다. 스크립트가 firing 중인 알림이 있으면 시작하지 않는다.
 
+실험은 한 번에 하나만 돈다 (#134, 잠금 파일 `~/.snip-chaos.lock`). 다른 실험 · `cleanup.sh` · `set-image.sh` 가 돌고 있으면 바로 멈추고 누가 언제부터 잡았는지 보여 준다.
+공지는 그대로 한다 (잠금은 같은 서버 계정끼리만 막는다).
+
 ### 3) 서버에 복사
 
 `ops/chaos` 는 `ops/scenarios/scenario.py` 를, c1 은 `loadtest/seed.sql` 을 쓰므로 세 폴더를 같은 곳에 둔다.
@@ -128,7 +131,7 @@ LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 �
 ```
 
 - 시작할 때 실험 DB 에 `loadtest/seed.sql` 로 대량 데이터(사용자 `loadtest`, 링크 1만 · 클릭 50만)를 다시 채운다. 서버에 복사할 때 `loadtest` 도 함께 복사한다. 이 데이터는 after 실행에도 쓰므로 끝나도 지우지 않는다.
-- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
+- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6-<실행 ID>`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
 - 전후 비교가 공정하도록 부하는 알림과 상관없이 항상 `LOAD_MINUTES` 분을 채운다. 결과 파일 끝에 **c1 측정** 표(p50 · p95 · p99 · 실패율 · 처리 못 한 요청)가 붙는다.
 - **공용 서버 CPU 주의**: 개선 전 코드는 요청마다 클릭 50만 건을 읽는다. 짧게 돌려 보고 p95 가 500ms 를 넘는 가장 낮은 `LIST_RPS` 를 고른 뒤, after 도 같은 값으로 실행한다.
 - 추가 변수: `LIST_RPS`(20), `LOAD_MINUTES`(8), `LIST_AS`(chaos), `SEED`(1), `SEED_LINKS` · `SEED_CLICKS` · `SEED_SKEW`(10000 · 500000 · 3), `SEED_SQL`(경로 직접 지정), `K6_IMAGE`
@@ -238,7 +241,7 @@ MODE=after ./c4-db-restore.sh
 cd ~/snip-ops/chaos && MODE=before ./c5-code-scan.sh
 ```
 
-- 실험 링크 `SEED_LINKS`(100)개를 `c5` + 소문자 · 숫자 2자(1,296개 공간) 코드로 만들고, k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)가 같은 공간을 `SCAN_SEED` 로 섞은 순서로 초당 `SCAN_RATE`(30)건, `SCAN_DURATION`(300)초 동안 대입한다. 전후 비교가 공정하도록 대입은 알림과 상관없이 끝까지 돈다.
+- 실험 링크 `SEED_LINKS`(100)개를 `c5` + 소문자 · 숫자 2자(1,296개 공간) 코드로 만들고, k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6-<실행 ID>`)가 같은 공간을 `SCAN_SEED` 로 섞은 순서로 초당 `SCAN_RATE`(30)건, `SCAN_DURATION`(300)초 동안 대입한다. 전후 비교가 공정하도록 대입은 알림과 상관없이 끝까지 돈다.
 - 공격자와 정상 사용자는 같은 서버에서 들어가 API 에 같은 IP 로 보인다. 프록시 뒤 서로 다른 사용자를 재현하려고 k6 가 `X-Forwarded-For` 를 다르게 보낸다(공격자 `ATTACKER_IP`, 정상 사용자 `USER_IP` 가 초당 `USER_RPS`(1)건 실험 링크 요청).
 - 시작할 때 요청 제한이 MODE 와 맞는지 확인한다. before 에서 429 가 나오거나, after 에서 429 가 없거나 다른 `X-Forwarded-For` 까지 막히면 시작하지 않는다.
 - 결과 파일 끝 **c5 결과** 표: 대입으로 찾아낸 링크 수, 대입 요청 상태별 수(302 · 404 · 429), 정상 사용자 리다이렉트 p95 · p99와 429 수, `snip_rate_limited_total` 증가량, 429 응답 형식(after).
@@ -300,7 +303,8 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 | `NAMESPACE` | `snip-chaos` | 다른 값이면 시작하지 않는다 |
 | `API_URL` | `http://localhost:5005` | 실험 API. 운영 · 개발 포트(8000 · 8080 · 8081 · 8888)면 시작하지 않는다 |
 | `RESULTS_DIR` | `~/snip-chaos-results` | 결과 폴더 |
-| `CHAOS_USER` | `ops-chaos` | 실험 사용자 이름의 앞부분. 이 이름으로 시작하는 사용자 데이터를 끝에 지운다 |
+| `CHAOS_USER` | `ops-chaos` | 실험 사용자 이름의 앞부분. 실행마다 `ops-chaos-<실행 ID>`(예: `c3b07141043`)로 쓰고, 끝에는 **그 실행분만** 지운다. 실행 ID 는 결과 맨 위에 나온다. 실행 ID 포함 21자 이하 |
+| `CHAOS_LOCK` | `~/.snip-chaos.lock` | 실험 잠금 파일 (#134) |
 | `TRAFFIC_RPS` | `2` | 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |
 | `BASELINE_SECONDS` | `60` | 장애 전 정상 트래픽 시간 |
 | `ALERT_TIMEOUT` · `REPORT_TIMEOUT` | `600` · `300` | 알림 · 보고를 기다리는 최대 초 |
@@ -314,5 +318,9 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 ```bash
 cd ~/snip-ops/chaos && ./cleanup.sh   # 실험 사용자 데이터 · k6 컨테이너 정리, 메모리 상한이 바뀐 채 남았으면 알려 줌
 ```
+
+- `cleanup.sh` 는 **모든 실행분**(`ops-chaos*` 사용자, `snip-chaos-k6*` 컨테이너)을 지우므로, 실험이 돌고 있으면 멈춘다.
+- "다른 실험이 실행 중" 이 나오는데 그 실험이 이미 끝났다면, 남은 백그라운드 프로세스(트래픽 · 공격)가 잠금을 쥐고 있는 것이다.
+  그 프로세스는 아직 실험 환경에 요청을 보내고 있다. `fuser -v ~/.snip-chaos.lock` 으로 찾아 `kill` 한 뒤 `./cleanup.sh`.
 
 실험 환경을 통째로 지우려면 `kubectl delete ns snip-chaos` (PVC 삭제 정책이 Delete 라 데이터도 지워진다). 다시 만들 때는 위 1) 부터.
