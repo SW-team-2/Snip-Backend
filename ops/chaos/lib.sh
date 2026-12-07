@@ -112,16 +112,21 @@ traffic_start() {
 
 traffic_stop() {
   [ -n "$TRAFFIC_PID" ] || return 0
-  kill "$TRAFFIC_PID" 2>/dev/null
-  wait "$TRAFFIC_PID" 2>/dev/null
+  kill "$TRAFFIC_PID" 2>/dev/null || true
+  # kill 한 프로세스의 wait 는 143 을 돌려준다. set -e 로 스크립트가 끝나지 않게 한다 (c4 단계 사이)
+  wait "$TRAFFIC_PID" 2>/dev/null || true
   TRAFFIC_PID=""
   event TRAFFIC_STOP
 }
 
+# wait_alert 알림 [since]: since(UTC ISO) 를 주면 그 뒤에 시작된(activeAt) 알림만 인정한다.
+# 이전 단계에서 울려 아직 firing 인 알림을 새 장애의 탐지로 세지 않기 위해서다.
 wait_alert() {
-  local name=$1 at
-  log "$name 알림을 기다립니다 (최대 ${ALERT_TIMEOUT}초)"
-  if at=$(python3 "$SCENARIO_PY" wait-alert --name "$name" --timeout "$ALERT_TIMEOUT"); then
+  local name=$1 since=${2:-} at
+  local since_arg=()
+  [ -n "$since" ] && since_arg=(--since "$since")
+  log "$name 알림을 기다립니다 (최대 ${ALERT_TIMEOUT}초${since:+, $since 이후 시작된 것만})"
+  if at=$(python3 "$SCENARIO_PY" wait-alert --name "$name" --timeout "$ALERT_TIMEOUT" "${since_arg[@]}"); then
     event ALERT_FIRING "$name (activeAt $at)"
   else
     event ALERT_TIMEOUT "$name 이 ${ALERT_TIMEOUT}초 안에 firing 되지 않음"
@@ -158,9 +163,14 @@ db_psql() {
 # 실험 사용자(CHAOS_USER 로 시작하는 이름)의 링크 · 클릭 · 사용자를 지운다.
 cleanup_data() {
   local sql
-  sql="DELETE FROM clicks WHERE url_id IN (SELECT u.id FROM urls u JOIN users s ON s.id = u.user_id WHERE s.username LIKE '${CHAOS_USER}%');
+  # 클릭은 응답 뒤 백그라운드로 기록되어, 지우는 사이 새 클릭이 들어오면 urls 삭제가 FK 오류로 실패한다.
+  # clicks 쓰기를 잠그고 한 트랜잭션으로 지운다 (읽기는 막지 않는다).
+  sql="BEGIN;
+LOCK TABLE clicks IN EXCLUSIVE MODE;
+DELETE FROM clicks WHERE url_id IN (SELECT u.id FROM urls u JOIN users s ON s.id = u.user_id WHERE s.username LIKE '${CHAOS_USER}%');
 DELETE FROM urls WHERE user_id IN (SELECT id FROM users WHERE username LIKE '${CHAOS_USER}%');
-DELETE FROM users WHERE username LIKE '${CHAOS_USER}%';"
+DELETE FROM users WHERE username LIKE '${CHAOS_USER}%';
+COMMIT;"
   if db_psql <<<"$sql"; then
     log "실험 데이터를 지웠습니다 (사용자 ${CHAOS_USER}*)"
   else
@@ -170,6 +180,7 @@ DELETE FROM users WHERE username LIKE '${CHAOS_USER}%';"
 
 # 결과 파일(markdown)을 만든다. 맨 위에 실행 정보(MODE, 이미지)를 두고 #31 과 같은 타임라인을 붙인다.
 # 알림 해결 · 보고가 늦게 오면 timeline.sh 로 다시 만들 수 있다.
+# 실험별 측정표는 <결과>.measure.md 에 따로 쓰고 여기서 끝에 붙인다. timeline.sh 로 다시 만들어도 측정표가 남는다.
 finish() {
   local until out
   until=$(now_iso)
@@ -180,6 +191,7 @@ finish() {
     # deploy-history 는 운영 배포 이력이라 실험 결과에는 쓰지 않는다 (없는 폴더를 넘긴다)
     python3 "$SCENARIO_PY" timeline --since "$STARTED_AT" --until "$until" \
       --events "$EVENTS" --deploy-dir "$RESULTS_DIR/.no-deploy-history" 2>/dev/null || true
+    [ -f "${EVENTS%.events.tsv}.measure.md" ] && cat "${EVENTS%.events.tsv}.measure.md"
   } >"$out"
   log "결과: $out"
   log "알림 해결 · 늦은 보고까지 포함하려면 몇 분 뒤: MODE=$MODE $CHAOS_DIR/timeline.sh $EVENTS"

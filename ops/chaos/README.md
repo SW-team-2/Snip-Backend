@@ -217,7 +217,7 @@ PHASES="a" MODE=before ./c4-db-restore.sh                       # 단계 하나�
 - 단계마다 실험 링크를 새로 만들고 트래픽(클릭 쓰기)을 흘린 상태에서 장애를 만든다. 데이터가 사라지면 실험 링크도 없으므로 복구는 `/healthz` 로 확인한다.
 - 복구: before 는 백업이 없어 API 재시작(마이그레이션)으로 빈 테이블만 만든다. after 는 `c4-restore-job.yaml` 로 가장 최근 백업에서 복원한다.
 - 결과 파일 끝 **c4 측정** 표: 단계별 복구 시간(RTO), 장애 직전 → 복구 뒤 행 수(users · urls · clicks), 마지막 백업 이후 시간(RPO), 복원한 백업 파일.
-- 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
+- 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `PHASE_ALERT_CLEAR`(300, 다음 단계 전에 이전 단계 경보가 풀리기를 기다리는 최대 초), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
 
 **해결 적용 (MODE=after 전, 팀 확인 후)**: 10분마다 `pg_dump` 백업. 백업은 DB 와 다른 PVC 에 두고, StorageClass `local-path-retain`(삭제 정책 Retain)이라 PVC 나 namespace 를 지워도 볼륨이 남는다.
 
@@ -272,8 +272,11 @@ kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED- FORWARDED_ALLO
 - **타임라인** — 실험 사건(장애 시작 · 복구), Prometheus 알림 firing, 에이전트 로그(알림 수신 · 분석 완료 · 보고)를 시각순으로
 - **소요 시간** — 장애 시작부터 알림 firing · 에이전트 수신 · 분석 완료 · Discord 보고 · 복구 확인까지
 - **AI 보고 내용** — 에이전트가 남긴 분석 결과(원인, 근거, 권장 조치, 신뢰도)
+- **실험별 측정표** (c1 · c3 · c4) — `<결과>.measure.md` 에 따로 쓰고 결과 끝에 붙인다
 
-알림 해결 보고 등은 스크립트가 끝난 뒤 올 수 있다. 몇 분 뒤 다시 만든다:
+경보는 장애를 낸 시각 뒤에 시작된(activeAt) 것만 그 장애의 탐지로 센다. 이전 단계에서 울려 아직 firing 인 경보는 건너뛴다.
+
+알림 해결 보고 등은 스크립트가 끝난 뒤 올 수 있다. 몇 분 뒤 다시 만든다(측정표는 `.measure.md` 에서 다시 붙는다):
 
 ```bash
 ./timeline.sh ~/snip-chaos-results/c1-list-db-before-<시각>.events.tsv
