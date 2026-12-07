@@ -20,7 +20,7 @@ AI 에이전트(#29) ──HTTP + Bearer 토큰──▶ snip-ops-mcp ──▶ 
 | `get_pod_status` | 없음 | 두 컨테이너의 상태 · 헬스 · 재시작 횟수 · 시작 시각 · 이미지 태그 · 종료 코드 · OOM 여부 |
 | `search_error_logs` | `minutes`(1~60, 기본 15), `level`(error/warning/all), `container`(snip-api/snip-db), `contains`(≤200자), `limit`(1~200, 기본 20) | 최신순 로그. JSON 로그는 필요한 필드만(`msg` 500자, 스택트레이스는 예외 종류별 첫 항목에 끝 800자). 예외 종류 · 경로 · 상태 코드별 건수 요약 |
 | `get_deployment_history` | `limit`(1~20, 기본 10) | 최신순 배포 · 롤백 이력(`ops/scripts/deployctl.sh` 형식)과 지금 실행 중인 이미지 태그 |
-| `get_service_metrics` | `metric`(아래 8개 중 하나), `minutes`(5~180, 기본 30) | 시리즈별 요약값 `current` · `min` · `max` · `avg` (원시 시계열은 주지 않는다) |
+| `get_service_metrics` | `metric`(아래 8개 중 하나), `minutes`(5~180, 기본 30) | 시리즈별 요약값 `current` · `last_at` · `ended` · `min` · `max` · `avg` (원시 시계열은 주지 않는다). 마지막 점이 질의 끝보다 2 step 넘게 앞선 시리즈(Pod 재시작 등으로 끊김)는 `ended: true`, `current: null` |
 
 모든 도구는 `namespace`(`snip-prod` 기본 / `snip-chaos`)도 받는다. 환경마다 조회하는 곳:
 
