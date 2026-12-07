@@ -1,6 +1,8 @@
 # Docker 에서 도는 모니터링(ops-mcp · ops-runner)이 쿠버네티스의 운영 Snip 을 다루기 위한 최소 권한.
 #   kubectl apply -f rbac.yaml && ./make-credentials.sh
 # 이전에는 docker.sock(호스트 root 와 같은 권한)을 썼다. 이제는 snip-prod 안의 아래 동작만 할 수 있다.
+# 예외: ops-mcp · Alloy 는 장애 실험 환경(snip-chaos)도 읽기만 한다 (#125). 롤백(ops-runner)은 운영만.
+# snip-chaos namespace 가 있어야 적용된다 (ops/k8s/app/overlays/chaos).
 ---
 # ── ops-mcp: 읽기 전용 (get_pod_status, get_deployment_history 의 현재 이미지) ──
 apiVersion: v1
@@ -18,6 +20,21 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: snip-ops-mcp, namespace: snip-prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-ops-mcp}
+subjects: [{kind: ServiceAccount, name: snip-ops-mcp, namespace: snip-prod}]
+---
+# 장애 실험 환경(snip-chaos) 경보도 그 환경을 조회한다 (#125). 같은 읽기 전용 권한.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-ops-mcp, namespace: snip-chaos}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-ops-mcp, namespace: snip-chaos}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-ops-mcp}
 subjects: [{kind: ServiceAccount, name: snip-ops-mcp, namespace: snip-prod}]
 ---
@@ -153,6 +170,24 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata: {name: snip-alloy, namespace: snip-prod}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-alloy}
+subjects: [{kind: ServiceAccount, name: snip-alloy, namespace: snip-prod}]
+---
+# 장애 실험 환경(snip-chaos) 로그도 수집한다 (#125, ops-mcp 가 실험 경보 분석 때 조회).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: snip-alloy, namespace: snip-chaos}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: snip-alloy, namespace: snip-chaos}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: snip-alloy}
 subjects: [{kind: ServiceAccount, name: snip-alloy, namespace: snip-prod}]
 ---

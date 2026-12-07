@@ -854,7 +854,7 @@
             "type": "loki",
             "uid": "snip-loki"
           },
-          "expr": "{container=~\"$container\"} |~ \"$search\""
+          "expr": "{container=~\"$container\", namespace!=\"snip-chaos\"} |~ \"$search\""
         }
       ]
     },
