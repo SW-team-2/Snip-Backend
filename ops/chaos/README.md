@@ -107,13 +107,16 @@ tail -f ~/snip-chaos-results/c2-before.log   # Ctrl-C 로 빠져나와도 실험
 **코드로 해결하는 실험(c1 · c3 · c5)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
-kubectl -n snip-chaos rollout status deploy/snip-api && curl -s localhost:5005/healthz   # version 확인
+cd ~/snip-ops/chaos && ./set-image.sh dev-N && curl -s localhost:5005/healthz   # version 확인
 ```
+
+**이미지는 `set-image.sh` 로 바꾼다** (#125). `snip-api` · `migrate` 이미지를 바꾸고 rollout 을 기다린 뒤, 실험용 배포 이력 `~/snip-backend/chaos-deploy-history.jsonl`(`CHAOS_HISTORY`)에 한 줄 남긴다. AI 분석(ops-mcp `get_deployment_history`)이 실험 경보 때 이 이력을 읽어 "직전 배포" 를 근거로 쓴다. `kubectl set image` · `kubectl rollout undo` 를 직접 쓰면 이력이 남지 않는다. 사람이 되돌릴 때도 `./set-image.sh dev-<이전> --reason rollback`.
+- 이력 파일은 모니터링 compose 가 ops-mcp 에 읽기 전용으로 마운트한다. 처음 한 번 `touch ~/snip-backend/chaos-deploy-history.jsonl`.
+- rollout 이 실패해도 `result: failed` 로 기록하고 종료 코드 1.
 
 ```bash
 cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
-# ... 해결 적용 (예: kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N) ...
+# ... 해결 적용 (예: ./set-image.sh dev-M) ...
 cd ~/snip-ops/chaos && MODE=after ./c1-list-db.sh
 ```
 
@@ -137,8 +140,7 @@ LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 �
 **해결 적용 (MODE=after 전)**: 해결이 들어간 main 이 dev 로 배포되면(`snip-backend-dev` 빌드 번호 N) 실험 환경 이미지를 바꾼다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
-kubectl -n snip-chaos rollout status deploy/snip-api
+./set-image.sh dev-N
 LIST_RPS=<before 와 같은 값> MODE=after ./c1-list-db.sh
 ```
 
@@ -250,7 +252,7 @@ cd ~/snip-ops/chaos && MODE=before ./c5-code-scan.sh
 **해결 적용 (MODE=after 전)**: before 는 해결 머지 직전 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)에 설정을 켠다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-M migrate=hjkim18/snip-backend:dev-M
+./set-image.sh dev-M
 kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED=true FORWARDED_ALLOW_IPS=10.244.0.0/16
 kubectl -n snip-chaos rollout status deploy/snip-api
 MODE=after ./c5-code-scan.sh       # SCAN_* 는 before 와 같은 값
@@ -301,6 +303,8 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 | `ALERT_TIMEOUT` · `REPORT_TIMEOUT` | `600` · `300` | 알림 · 보고를 기다리는 최대 초 |
 | `YES=1` | | 확인 질문을 건너뛴다. 백그라운드(`nohup ... &`)로 돌릴 때는 꼭 붙인다 |
 | `IGNORE_FIRING` | | 시작 전 점검에서 무시할 firing 알림 이름 (공백 구분) |
+| `CHAOS_HISTORY` | `~/snip-backend/chaos-deploy-history.jsonl` | `set-image.sh` 가 쓰는 실험용 배포 이력 (ops-mcp 가 읽음) |
+| `ROLLOUT_TIMEOUT` | `420s` | `set-image.sh` 의 rollout 대기 |
 
 ## 비정상 종료 뒤 정리
 

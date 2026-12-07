@@ -15,7 +15,7 @@
 # 개선 전후 (같은 SCAN_SEED 면 같은 링크 · 같은 대입 순서):
 #   MODE=before: 해결 머지 직전 main 이미지(dev-N, 요청 제한 없음)
 #   MODE=after : 해결이 들어간 main 이미지(dev-M) + 설정. 실행 전에 서버에서
-#     kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-M migrate=hjkim18/snip-backend:dev-M
+#     ./set-image.sh dev-M          (이미지 교체 + 실험용 배포 이력, #125)
 #     kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED=true FORWARDED_ALLOW_IPS=10.244.0.0/16
 #     kubectl -n snip-chaos rollout status deploy/snip-api
 #   시작할 때 요청 제한과 X-Forwarded-For 반영을 확인하고, MODE 와 맞지 않으면 시작하지 않는다.

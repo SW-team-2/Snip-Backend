@@ -113,7 +113,8 @@ services:
         bind:
           create_host_path: false
     environment:
-      # 운영이 쿠버네티스로 옮겨지면 .env 에 SNIP_K8S_NAMESPACE=snip-prod. 그 전에는 none(아무것도 읽지 않음)
+      # 운영이 쿠버네티스로 옮겨지면 .env 에 SNIP_K8S_NAMESPACE=snip-prod. 그 전에는 none(운영 Pod 는 읽지 않음)
+      # 장애 실험 환경 snip-chaos 는 이 값과 상관없이 항상 읽는다 (config.alloy, #125)
       SNIP_K8S_NAMESPACE: ${SNIP_K8S_NAMESPACE:-none}
     networks:
       - monitoring
@@ -178,10 +179,12 @@ services:
     environment:
       MCP_TOKEN_FILE: /run/secrets/ops_mcp_token
       HISTORY_FILE: /data/deploy-history.jsonl
+      # 장애 실험 환경(snip-chaos) 배포 이력 (#125, ops/chaos 의 이미지 교체 명령이 기록)
+      CHAOS_HISTORY_FILE: /data/chaos-deploy-history.jsonl
       # 컨테이너 상태를 읽을 곳: docker(docker-proxy) 또는 k8s(API 서버, 읽기 전용 ServiceAccount)
+      # 조회할 namespace(snip-prod, snip-chaos)는 경보마다 ops-agent 가 정한다 (#125)
       CONTAINER_BACKEND: ${OPS_CONTAINER_BACKEND:-docker}
       K8S_API_URL: https://163.239.77.77:6443
-      K8S_NAMESPACE: snip-prod
     volumes:
       # ops/k8s/ops-access/make-credentials.sh 가 만든다 (docker 모드에서도 파일은 있어야 한다)
       - type: bind
@@ -203,6 +206,13 @@ services:
       - type: bind
         source: ../snip-backend/deploy-history.jsonl
         target: /data/deploy-history.jsonl
+        read_only: true
+        bind:
+          create_host_path: false
+      # 같은 이유로 파일 하나만. 처음 한 번 서버에서 빈 파일을 만든다 (touch ~/snip-backend/chaos-deploy-history.jsonl)
+      - type: bind
+        source: ../snip-backend/chaos-deploy-history.jsonl
+        target: /data/chaos-deploy-history.jsonl
         read_only: true
         bind:
           create_host_path: false

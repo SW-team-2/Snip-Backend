@@ -8,7 +8,7 @@ import pytest
 from mcp import Client
 
 from snip_ops_mcp.backends import DeployHistory, Docker, Loki, Prometheus, summarize
-from snip_ops_mcp.server import build_logql, build_server, compact_log
+from snip_ops_mcp.server import METRICS, build_logql, build_server, compact_log
 
 NS = 1_000_000_000
 
@@ -57,13 +57,19 @@ def history_file(tmp_path):
 
 
 @pytest.fixture
-def server(upstream, history_file):
+def chaos_history_file(tmp_path):
+    return tmp_path / "chaos-deploy-history.jsonl"
+
+
+@pytest.fixture
+def server(upstream, history_file, chaos_history_file):
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(upstream.handler))
     return build_server(
         Docker(client, "http://docker"),
         Loki(client, "http://loki"),
         Prometheus(client, "http://prom"),
         DeployHistory(history_file),
+        DeployHistory(chaos_history_file),
     )
 
 
@@ -161,12 +167,32 @@ def test_pod_status_returns_tool_error_when_docker_is_down(server, upstream):
 @pytest.mark.parametrize(
     ("container", "level", "contains", "expected"),
     [
-        ("snip-api", "error", None, '{container="snip-api", level=~"error|critical"}'),
-        ("snip-api", "warning", None, '{container="snip-api", level=~"warning|error|critical"}'),
-        ("snip-api", "all", "abc", '{container="snip-api"} |= "abc"'),
-        ("snip-api", "all", 'a"b\\c', '{container="snip-api"} |= "a\\"b\\\\c"'),
-        ("snip-db", "error", None, '{container="snip-db"} |~ "(?i)(error|fatal|panic)"'),
-        ("snip-db", "all", None, '{container="snip-db"}'),
+        (
+            "snip-api",
+            "error",
+            None,
+            '{container="snip-api", namespace!="snip-chaos", level=~"error|critical"}',
+        ),
+        (
+            "snip-api",
+            "warning",
+            None,
+            '{container="snip-api", namespace!="snip-chaos", level=~"warning|error|critical"}',
+        ),
+        ("snip-api", "all", "abc", '{container="snip-api", namespace!="snip-chaos"} |= "abc"'),
+        (
+            "snip-api",
+            "all",
+            'a"b\\c',
+            '{container="snip-api", namespace!="snip-chaos"} |= "a\\"b\\\\c"',
+        ),
+        (
+            "snip-db",
+            "error",
+            None,
+            '{container="snip-db", namespace!="snip-chaos"} |~ "(?i)(error|fatal|panic)"',
+        ),
+        ("snip-db", "all", None, '{container="snip-db", namespace!="snip-chaos"}'),
     ],
 )
 def test_build_logql(container, level, contains, expected):
@@ -234,7 +260,9 @@ def test_search_error_logs_returns_newest_first_with_summary(server, upstream):
     assert "by_status" not in data["summary"]  # 값이 없는 요약은 넣지 않는다
     assert data["count"] == 3 and data["truncated"] is False
     req = upstream.requests[-1]
-    assert req.url.params["query"] == '{container="snip-api", level=~"error|critical"}'
+    assert req.url.params["query"] == (
+        '{container="snip-api", namespace!="snip-chaos", level=~"error|critical"}'
+    )
     assert req.url.params["limit"] == "50"
     span = int(req.url.params["end"]) - int(req.url.params["start"])
     assert span == 10 * 60 * NS
@@ -384,3 +412,141 @@ def test_history_tail_reads_real_deployctl_format(tmp_path: Path):
     [entry] = DeployHistory(path).tail(10)
 
     assert entry["alembic_head"] == "3d954ef3e0ca"
+
+
+# ── namespace (#125) ──────────────────────────────────────────
+
+
+def test_every_tool_takes_namespace_limited_to_prod_and_chaos(server):
+    async def run():
+        async with Client(server) as c:
+            return (await c.list_tools()).tools
+
+    for tool in asyncio.run(run()):
+        prop = tool.input_schema["properties"]["namespace"]
+        assert prop["enum"] == ["snip-prod", "snip-chaos"], tool.name
+        assert prop["default"] == "snip-prod", tool.name
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("get_pod_status", {}),
+        ("search_error_logs", {}),
+        ("get_deployment_history", {}),
+        ("get_service_metrics", {"metric": "up"}),
+    ],
+)
+@pytest.mark.parametrize("namespace", ["snip-dev", "kube-system"])
+def test_other_namespaces_are_rejected_before_any_request(server, upstream, tool, args, namespace):
+    result = call(server, tool, {**args, "namespace": namespace})
+
+    assert result.is_error
+    assert upstream.requests == []
+
+
+def test_chaos_logs_query_only_chaos_namespace(server, upstream):
+    data = payload(call(server, "search_error_logs", {"namespace": "snip-chaos", "level": "all"}))
+
+    assert data["namespace"] == "snip-chaos"
+    assert upstream.requests[-1].url.params["query"] == (
+        '{container="snip-api", namespace="snip-chaos"}'
+    )
+
+
+def test_build_logql_chaos_db():
+    assert build_logql("snip-db", "all", None, "snip-chaos") == (
+        '{container="snip-db", namespace="snip-chaos"}'
+    )
+
+
+@pytest.mark.parametrize("metric", sorted(METRICS))
+def test_chaos_metrics_use_chaos_job_only(server, upstream, metric):
+    data = payload(
+        call(server, "get_service_metrics", {"metric": metric, "namespace": "snip-chaos"})
+    )
+
+    assert data["namespace"] == "snip-chaos"
+    queries = [r.url.params["query"] for r in upstream.requests]
+    assert queries and all('job="snip-chaos-api"' in q for q in queries)
+    assert not any('job="snip-api"' in q for q in queries)
+
+
+def test_prod_metrics_keep_prod_job(server, upstream):
+    data = payload(call(server, "get_service_metrics", {"metric": "error_rate"}))
+
+    assert data["namespace"] == "snip-prod"
+    query = upstream.requests[-1].url.params["query"]
+    assert 'job="snip-api"' in query and "snip-chaos" not in query
+
+
+def test_chaos_pod_status_is_rejected_by_docker_backend(server, upstream):
+    result = call(server, "get_pod_status", {"namespace": "snip-chaos"})
+
+    assert result.is_error
+    assert "Docker 백엔드는 snip-prod 만" in result.content[0].text
+    assert upstream.requests == []
+
+
+def test_prod_history_ignores_chaos_file(server, upstream, history_file, chaos_history_file):
+    upstream.containers["snip-api"] = api_container()
+    history_file.write_text('{"type":"deploy","image_tag":"prod-19"}\n', encoding="utf-8")
+    chaos_history_file.write_text('{"type":"deploy","image_tag":"dev-57"}\n', encoding="utf-8")
+
+    prod = payload(call(server, "get_deployment_history"))
+
+    assert prod["namespace"] == "snip-prod"
+    assert [e["image_tag"] for e in prod["entries"]] == ["prod-19"]
+
+
+def test_chaos_history_without_file_explains(tmp_path):
+    from snip_ops_mcp.backends import Kubernetes
+    from tests.test_k8s_backend import FakeKube, pod
+
+    kube = FakeKube()
+    kube.chaos_api_pods = [pod("chaos-api", image="x:dev-57")]
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(kube.handler))
+    other = httpx2.AsyncClient(transport=httpx2.MockTransport(lambda r: httpx2.Response(500)))
+    prod_file = tmp_path / "prod.jsonl"
+    prod_file.write_text('{"type":"deploy","image_tag":"prod-19"}\n', encoding="utf-8")
+    server = build_server(
+        Kubernetes(client, "https://api", "t"),
+        Loki(other, "http://loki"),
+        Prometheus(other, "http://prom"),
+        DeployHistory(prod_file),
+        DeployHistory(tmp_path / "missing.jsonl"),
+    )
+
+    data = payload(call(server, "get_deployment_history", {"namespace": "snip-chaos"}))
+
+    assert data["current"]["image_tag"] == "dev-57"
+    assert data["entries"] == []  # 운영 이력(prod-19)을 돌려주지 않는다
+    assert "snip-chaos 배포 이력이 없습니다" in data["note"]
+
+
+def test_chaos_history_with_k8s_reads_chaos_file(tmp_path):
+    from snip_ops_mcp.backends import Kubernetes
+    from tests.test_k8s_backend import FakeKube, pod
+
+    kube = FakeKube()
+    kube.chaos_api_pods = [pod("chaos-api", image="x:dev-57")]
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(kube.handler))
+    other = httpx2.AsyncClient(transport=httpx2.MockTransport(lambda r: httpx2.Response(500)))
+    chaos_file = tmp_path / "chaos.jsonl"
+    chaos_file.write_text(
+        '{"type":"deploy","image_tag":"dev-53"}\n{"type":"deploy","image_tag":"dev-57"}\n',
+        encoding="utf-8",
+    )
+    server = build_server(
+        Kubernetes(client, "https://api", "t"),
+        Loki(other, "http://loki"),
+        Prometheus(other, "http://prom"),
+        DeployHistory(tmp_path / "prod.jsonl"),
+        DeployHistory(chaos_file),
+    )
+
+    data = payload(call(server, "get_deployment_history", {"namespace": "snip-chaos"}))
+
+    assert data["namespace"] == "snip-chaos"
+    assert [e["image_tag"] for e in data["entries"]] == ["dev-57", "dev-53"]
+    assert "note" not in data

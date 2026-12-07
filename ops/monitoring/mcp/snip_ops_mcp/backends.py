@@ -13,6 +13,9 @@ import httpx2
 
 # 조회 대상 컨테이너. 공용 서버이므로 이 밖의 컨테이너는 조회하지 않는다.
 TARGET_CONTAINERS = ("snip-api", "snip-db")
+# 조회할 수 있는 namespace. 경보 라벨이 무엇이든 이 밖은 조회하지 않는다 (snip-dev 포함).
+PROD_NAMESPACE = "snip-prod"
+NAMESPACES = (PROD_NAMESPACE, "snip-chaos")
 # CloudNativePG(ops/k8s/app/base/db.yaml)의 현재 primary Pod
 PG_PRIMARY_SELECTOR = "cnpg.io/cluster=snip-pg,cnpg.io/instanceRole=primary"
 
@@ -38,9 +41,11 @@ class Docker:
         self.client = client
         self.base_url = base_url.rstrip("/")
 
-    async def inspect(self, name: str) -> dict[str, Any] | None:
+    async def inspect(self, name: str, namespace: str = PROD_NAMESPACE) -> dict[str, Any] | None:
         if name not in TARGET_CONTAINERS:
             raise BackendError(f"조회할 수 없는 컨테이너입니다: {name}")
+        if namespace != PROD_NAMESPACE:
+            raise BackendError(f"Docker 백엔드는 {PROD_NAMESPACE} 만 조회합니다: {namespace}")
         try:
             res = await self.client.get(f"{self.base_url}/containers/{name}/json")
         except httpx2.HTTPError as exc:
@@ -55,20 +60,20 @@ class Docker:
 class Kubernetes:
     """쿠버네티스 API 에서 snip-api · snip-db Pod 를 읽어 Docker inspect 와 같은 모양으로 돌려준다.
 
-    도구(server.py)는 Docker 와 Kubernetes 를 구분하지 않는다. ServiceAccount 권한은
-    해당 namespace 의 pods get/list 뿐이다 (ops/k8s/ops-access).
+    도구(server.py)는 Docker 와 Kubernetes 를 구분하지 않는다. namespace 는 호출마다 받고
+    NAMESPACES 밖은 거부한다. ServiceAccount 권한은 각 namespace 의 pods get/list 뿐이다
+    (ops/k8s/ops-access).
     snip-api 는 Deployment 의 Pod 중 Ready 인 것(없으면 가장 최근 것).
     snip-db 는 CloudNativePG 클러스터(snip-pg)의 현재 primary. 이전 전(StatefulSet)이면 snip-db-0.
     """
 
-    def __init__(self, client: httpx2.AsyncClient, base_url: str, namespace: str, token: str):
+    def __init__(self, client: httpx2.AsyncClient, base_url: str, token: str):
         self.client = client
         self.base_url = base_url.rstrip("/")
-        self.namespace = namespace
         self.headers = {"Authorization": f"Bearer {token}"}
 
-    async def _get(self, path: str, **params: Any) -> dict[str, Any] | None:
-        url = f"{self.base_url}/api/v1/namespaces/{self.namespace}/{path}"
+    async def _get(self, namespace: str, path: str, **params: Any) -> dict[str, Any] | None:
+        url = f"{self.base_url}/api/v1/namespaces/{namespace}/{path}"
         try:
             res = await self.client.get(url, params=params or None, headers=self.headers)
         except httpx2.HTTPError as exc:
@@ -79,10 +84,10 @@ class Kubernetes:
             raise BackendError(f"Kubernetes API 가 {res.status_code} 를 응답했습니다: {res.text[:200]}")
         return res.json()
 
-    async def _pod(self, name: str) -> dict[str, Any] | None:
+    async def _pod(self, name: str, namespace: str) -> dict[str, Any] | None:
         if name == "snip-db":
             # failover 하면 primary Pod 가 바뀐다. 오퍼레이터가 붙이는 역할 라벨로 찾는다.
-            body = await self._get("pods", labelSelector=PG_PRIMARY_SELECTOR)
+            body = await self._get(namespace, "pods", labelSelector=PG_PRIMARY_SELECTOR)
             primary = [
                 p
                 for p in (body or {}).get("items", [])
@@ -90,8 +95,8 @@ class Kubernetes:
             ]
             if primary:
                 return primary[0]
-            return await self._get("pods/snip-db-0")
-        body = await self._get("pods", labelSelector=f"app.kubernetes.io/name={name}")
+            return await self._get(namespace, "pods/snip-db-0")
+        body = await self._get(namespace, "pods", labelSelector=f"app.kubernetes.io/name={name}")
         pods = [p for p in (body or {}).get("items", []) if not p["metadata"].get("deletionTimestamp")]
         if not pods:
             return None
@@ -105,10 +110,12 @@ class Kubernetes:
         pods.sort(key=lambda p: (ready(p), p["metadata"].get("creationTimestamp", "")), reverse=True)
         return pods[0]
 
-    async def inspect(self, name: str) -> dict[str, Any] | None:
+    async def inspect(self, name: str, namespace: str = PROD_NAMESPACE) -> dict[str, Any] | None:
         if name not in TARGET_CONTAINERS:
             raise BackendError(f"조회할 수 없는 컨테이너입니다: {name}")
-        pod = await self._pod(name)
+        if namespace not in NAMESPACES:
+            raise BackendError(f"조회할 수 없는 namespace 입니다: {namespace}")
+        pod = await self._pod(name, namespace)
         if pod is None:
             return None
         spec = next((c for c in pod["spec"]["containers"] if c["name"] == name), pod["spec"]["containers"][0])
@@ -217,7 +224,7 @@ def _round(v: float) -> float:
 
 
 class DeployHistory:
-    """deployctl.sh 가 쓰는 deploy-history.jsonl (읽기 전용 마운트)."""
+    """배포 이력 jsonl (읽기 전용 마운트). 운영은 deployctl.sh, 실험 환경은 ops/chaos 가 쓴다."""
 
     def __init__(self, path: Path):
         self.path = path

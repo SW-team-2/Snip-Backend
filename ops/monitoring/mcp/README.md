@@ -1,13 +1,16 @@
 # snip-ops-mcp — 장애 분석용 MCP 서버
 
 AI(Claude)가 운영 장애를 조사할 때 쓰는 **읽기 전용 도구 4종**을 [MCP](https://modelcontextprotocol.io) 로 제공한다.
-AI 는 도구를 고르기만 하고, 실제 조회는 이 서버가 한다. 대상은 운영 `snip-api`, `snip-db` 로 고정된다.
+AI 는 도구를 고르기만 하고, 실제 조회는 이 서버가 한다. 대상은 `snip-api`, `snip-db` 두 가지이고,
+환경은 `namespace` 인자로 운영(`snip-prod`)과 장애 실험(`snip-chaos`) 중 하나만 고른다 (#125). 그 밖의 namespace 는 거부한다.
+`namespace` 는 AI 가 아니라 에이전트(#29)가 경보 라벨로 정해 넣는다.
 
 ```
 AI 에이전트(#29) ──HTTP + Bearer 토큰──▶ snip-ops-mcp ──▶ snip-docker-proxy ─▶ docker.sock (컨테이너 조회만)
                                            ├──▶ snip-loki        (로그)
                                            ├──▶ snip-prometheus  (지표)
-                                           └──▶ ~/snip-backend/deploy-history.jsonl (읽기 전용 파일 1개)
+                                           ├──▶ ~/snip-backend/deploy-history.jsonl       (운영 배포 이력, 읽기 전용)
+                                           └──▶ ~/snip-backend/chaos-deploy-history.jsonl (실험 배포 이력, 읽기 전용, ops/chaos/set-image.sh 가 씀)
 ```
 
 ## 도구
@@ -19,10 +22,22 @@ AI 에이전트(#29) ──HTTP + Bearer 토큰──▶ snip-ops-mcp ──▶ 
 | `get_deployment_history` | `limit`(1~20, 기본 10) | 최신순 배포 · 롤백 이력(`ops/scripts/deployctl.sh` 형식)과 지금 실행 중인 이미지 태그 |
 | `get_service_metrics` | `metric`(아래 8개 중 하나), `minutes`(5~180, 기본 30) | 시리즈별 요약값 `current` · `min` · `max` · `avg` (원시 시계열은 주지 않는다) |
 
+모든 도구는 `namespace`(`snip-prod` 기본 / `snip-chaos`)도 받는다. 환경마다 조회하는 곳:
+
+| | `snip-prod` | `snip-chaos` |
+| --- | --- | --- |
+| Pod (k8s 백엔드) | `/api/v1/namespaces/snip-prod/pods` | `/api/v1/namespaces/snip-chaos/pods` (DB 는 `snip-db-0`) |
+| 지표 | `job="snip-api"` | `job="snip-chaos-api"` |
+| 로그 | `namespace!="snip-chaos"` (라벨 없는 이전 로그 포함) | `namespace="snip-chaos"` |
+| 배포 이력 | `HISTORY_FILE` | `CHAOS_HISTORY_FILE` (없으면 "이력 없음" 안내, 운영 이력을 대신 주지 않는다) |
+
+Docker 백엔드(compose 시절)는 `snip-prod` 만 조회한다.
+
 `metric`: `request_rate`, `status_codes`, `error_rate`, `latency_p95`(경로별), `db_pool`, `unhandled_exceptions`, `click_record_failures`, `up`. PromQL 은 `snip_ops_mcp/server.py` 의 `METRICS` 에 고정되어 있고, AI 가 임의 질의를 실행할 수 없다.
 
 ### 설계 원칙
 - **읽기 전용 · 대상 고정** — 쓰기 동작은 없다. 롤백 도구는 별도 컨테이너(`snip-ops-runner`, 아래)에 있다.
+  조회할 수 있는 namespace 는 코드에 고정된 두 개(`backends.NAMESPACES`)뿐이다.
 - **입력 제한** — 기간 · 줄 수 · 지표 이름을 범위와 선택지로 제한한다. 범위를 벗어나면 조회하지 않고 실패로 돌려준다.
 - **결과 요약** — 도구 결과는 AI 의 입력 토큰이 된다. 원시 데이터 대신 요약값과 잘라낸 필드를 준다.
 - **실패도 결과로** — Loki 가 내려가 있는 등 조회에 실패하면 서버가 죽지 않고 "실패" 결과(`is_error`)를 돌려준다. AI 는 다른 도구로 우회할 수 있다.
@@ -35,7 +50,8 @@ AI 에이전트(#29) ──HTTP + Bearer 토큰──▶ snip-ops-mcp ──▶ 
 | 네트워크 | 호스트 포트를 열지 않는다. `snip-monitoring` 네트워크 안에서만 접근할 수 있다 |
 | Bearer 토큰 | 모든 요청에 `Authorization: Bearer <토큰>` 이 필요하다. 없거나 틀리면 401 |
 | docker-socket-proxy | MCP 서버에는 docker.sock 을 주지 않는다. 프록시가 `GET /containers/*` 만 허용하고 쓰기(POST) · 이미지 · 볼륨 · 서버 정보 API 는 403 으로 막는다. 프록시는 내부 전용 네트워크(`ops-internal`)에 있어 MCP 서버 외에는 접근할 수 없다 |
-| 배포 이력 | 파일 하나만 읽기 전용으로 마운트한다 (같은 폴더의 `.env` 는 보이지 않는다) |
+| 배포 이력 | 운영 · 실험 이력 파일 두 개만 읽기 전용으로 마운트한다 (같은 폴더의 `.env` 는 보이지 않는다) |
+| 쿠버네티스 권한 | `snip-prod` · `snip-chaos` 의 pods get/list 뿐 (`ops/k8s/ops-access/rbac.yaml`) |
 | 실행 사용자 | 컨테이너는 root 가 아닌 `mcp` 사용자로 실행된다 |
 
 남은 위험: 프록시는 `GET /containers/*` 단위로 허용하므로, 이론상 MCP 컨테이너에서 같은 서버의 다른 컨테이너 정보 · 로그 조회 요청을 보낼 수 있다. MCP 코드는 `snip-api`, `snip-db` 만 조회한다.

@@ -1,4 +1,5 @@
-// 운영 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다. docker compose 와 쿠버네티스 Pod 로그를 모두 지원한다.
+// 운영 · 장애 실험(snip-chaos) 컨테이너(snip-api, snip-db) 로그만 Loki 로 보낸다.
+// docker compose 와 쿠버네티스 Pod 로그를 모두 지원한다.
 // 앱이 보내는 트레이스(OTLP)를 받아 Tempo 로 넘긴다 (맨 아래).
 // 팀 서버는 공용이므로 다른 컨테이너 로그는 수집하지 않는다.
 
@@ -38,9 +39,12 @@ loki.source.docker "snip" {
 // ── 쿠버네티스 (운영 전환 후) ─────────────────────────────────────────────
 // API Pod 가 여러 노드에 흩어진다. /var/log/pods 파일은 팀 서버 노드의 Pod 것만 있으므로,
 // 쿠버네티스 API(pods/log)로 모든 노드의 Pod 로그를 읽는다. Loki 포트를 다른 서버에 열 필요가 없다.
-// SNIP_K8S_NAMESPACE(.env) 의 snip-api · snip-db(CloudNativePG 포함) · click-writer 컨테이너만 읽는다.
-// 기본값 none 이면 아무 Pod 도 맞지 않는다.
-// 권한: ops/k8s/ops-access/rbac.yaml 의 snip-alloy (pods list/watch, pods/log get)
+// SNIP_K8S_NAMESPACE(.env, 운영) 와 장애 실험 환경 snip-chaos 의
+// snip-api · snip-db(CloudNativePG 포함) · click-writer 컨테이너만 읽는다.
+// SNIP_K8S_NAMESPACE 기본값 none 이면 운영 Pod 는 맞지 않는다.
+// 로그에 namespace 라벨을 붙인다. ops-mcp 는 경보의 namespace 로 거르고(#125),
+// 운영 대시보드는 namespace!="snip-chaos" 로 실험 로그를 뺀다.
+// 권한: ops/k8s/ops-access/rbac.yaml 의 snip-alloy (두 namespace 의 pods list/watch, pods/log get)
 discovery.kubernetes "k8s" {
   role              = "pod"
   api_server        = "https://163.239.77.77:6443"
@@ -51,7 +55,7 @@ discovery.kubernetes "k8s" {
   }
 
   namespaces {
-    names = [sys.env("SNIP_K8S_NAMESPACE")]
+    names = [sys.env("SNIP_K8S_NAMESPACE"), "snip-chaos"]
   }
 }
 
@@ -92,8 +96,21 @@ discovery.relabel "k8s" {
   }
 
   rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    target_label  = "namespace"
+  }
+
+  rule {
     target_label = "env"
     replacement  = "prod"
+  }
+
+  // 장애 실험 환경 로그는 운영(prod)으로 표시하지 않는다.
+  rule {
+    source_labels = ["__meta_kubernetes_namespace"]
+    regex         = "snip-chaos"
+    target_label  = "env"
+    replacement   = "chaos"
   }
 }
 
