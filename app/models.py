@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import TIMESTAMP, Column, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import TIMESTAMP, Boolean, Column, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import declarative_base
 
 Base = declarative_base()
@@ -23,6 +23,8 @@ class Url(Base):
     original_url = Column(Text, nullable=False)
     # 링크 이름. 대시보드에서 링크를 구분하는 데 쓴다 (#110). NULL = 이름 없음.
     name = Column(String(50), nullable=True)
+    # 공개 링크 여부. 기본은 공개.
+    is_public = Column(Boolean, default=True, nullable=False)
     created_at = Column(TIMESTAMP, default=datetime.utcnow, nullable=False)
     expires_at = Column(TIMESTAMP, nullable=True)
     deleted_at = Column(TIMESTAMP, nullable=True)
