@@ -20,6 +20,7 @@ def _make_app() -> FastAPI:
             "originalUrl": body.original_url,
             "customCode": body.custom_code,
             "expiresAt": body.expires_at.isoformat() if body.expires_at else None,
+            "name": body.name,
         }
 
     return app
@@ -45,7 +46,7 @@ def test_minimal_request():
     res = post(originalUrl=URL)
 
     assert res.status_code == 200
-    assert res.json() == {"originalUrl": URL, "customCode": None, "expiresAt": None}
+    assert res.json() == {"originalUrl": URL, "customCode": None, "expiresAt": None, "name": None}
 
 
 def test_full_request():
@@ -156,7 +157,8 @@ def test_invalid_custom_code_400(code):
 def test_code_max_length_matches_db_column():
     """코드 최대 길이가 DB 컬럼보다 길면 검증은 통과하고 저장에서 500 이 난다 (v0.4.1 까지의 버그).
 
-    테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않아 요청 테스트로는 잡히지 않으므로 직접 비교한다.
+    로컬 기본 테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않아
+    요청 테스트로는 잡히지 않으므로 직접 비교한다.
     """
     from app.models import Url
     from app.schemas.link import CODE_MAX_LENGTH
@@ -225,3 +227,59 @@ def test_invalid_expires_at_format_422():
 
     assert res.status_code == 422
     assert res.json()["error"]["field"] == "expiresAt"
+
+
+# --- 6. name (링크 이름) → 422 VALIDATION_ERROR (#110) ---------------------
+
+
+def test_name_is_trimmed():
+    res = post(originalUrl=URL, name="  인스타 프로필 링크 ")
+
+    assert res.json()["name"] == "인스타 프로필 링크"
+
+
+@pytest.mark.parametrize("name", [None, "", "   ", "\t\n"])
+def test_empty_name_becomes_none(name):
+    res = post(originalUrl=URL, name=name)
+
+    assert res.status_code == 200
+    assert res.json()["name"] is None
+
+
+def test_name_length_boundary():
+    assert post(originalUrl=URL, name="가" * 50).json()["name"] == "가" * 50
+    # 길이는 앞뒤 공백을 지운 뒤 잰다.
+    assert post(originalUrl=URL, name=" " + "가" * 50 + " ").status_code == 200
+    assert_error(
+        post(originalUrl=URL, name="가" * 51),
+        422,
+        "VALIDATION_ERROR",
+        "링크 이름은 50자 이하여야 합니다.",
+        "name",
+    )
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "인스타\n링크", "a\x7fb"])
+def test_name_with_control_char_422(name):
+    assert_error(
+        post(originalUrl=URL, name=name),
+        422,
+        "VALIDATION_ERROR",
+        "링크 이름에 사용할 수 없는 문자가 있습니다.",
+        "name",
+    )
+
+
+def test_non_string_name_422():
+    res = post(originalUrl=URL, name=123)
+
+    assert res.status_code == 422
+    assert res.json()["error"]["field"] == "name"
+
+
+def test_name_max_length_matches_db_column():
+    # 테스트 DB(SQLite)는 VARCHAR 길이를 강제하지 않으므로 직접 비교한다.
+    from app.models import Url
+    from app.schemas.link import LINK_NAME_MAX_LENGTH
+
+    assert LINK_NAME_MAX_LENGTH == Url.__table__.c.name.type.length

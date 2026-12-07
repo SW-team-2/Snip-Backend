@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.models import Click, Url, User
-from app.schemas.link import RESERVED_CODES, Link, LinkCreateRequest, LinkStatus
+from app.schemas.link import (
+    RESERVED_CODES,
+    Link,
+    LinkCreateRequest,
+    LinkStatus,
+    LinkUpdateRequest,
+)
 
 AUTO_CODE_LENGTH = 6
 AUTO_CODE_ALPHABET = string.ascii_letters + string.digits
@@ -56,6 +62,7 @@ def create_link(db: Session, user: User, req: LinkCreateRequest) -> Url:
             user_id=user.id,
             code=code,
             original_url=req.original_url,
+            name=req.name,
             expires_at=_to_db_time(req.expires_at),
         )
 
@@ -87,6 +94,25 @@ def delete_link(db: Session, url: Url) -> None:
     db.commit()
 
 
+def update_link(db: Session, url: Url, req: LinkUpdateRequest) -> bool:
+    """요청에 있는 필드만 바꾼다. null 이면 그 값을 지운다.
+
+    만료 시각을 바꿨으면 True (리다이렉트 캐시를 비워야 한다).
+    """
+    fields = req.model_fields_set
+    if "name" in fields:
+        url.name = req.name
+    expiry_changed = "expires_at" in fields
+    if expiry_changed:
+        url.expires_at = _to_db_time(req.expires_at)
+    db.commit()
+    return expiry_changed
+
+
+def count_clicks(db: Session, url: Url) -> int:
+    return db.scalar(select(func.count(Click.id)).where(Click.url_id == url.id)) or 0
+
+
 def build_short_url(code: str) -> str:
     return f"{get_settings().short_base_url.rstrip('/')}/{code}"
 
@@ -105,6 +131,7 @@ def to_link(url: Url, total_clicks: int) -> Link:
     return Link(
         id=url.id,
         code=url.code,
+        name=url.name,
         short_url=build_short_url(url.code),
         original_url=url.original_url,
         created_at=url.created_at,

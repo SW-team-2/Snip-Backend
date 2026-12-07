@@ -90,6 +90,7 @@ def test_item_shape_is_camel_case(client, db_session, me):
     assert set(item) == {
         "id",
         "code",
+        "name",
         "shortUrl",
         "originalUrl",
         "createdAt",
@@ -100,6 +101,20 @@ def test_item_shape_is_camel_case(client, db_session, me):
     assert item["totalClicks"] == 2
     assert item["shortUrl"].endswith("/shape1")
     assert item["status"] == "active"
+
+
+def test_item_includes_name(client, db_session, me):
+    named = make_url(db_session, me, "named1")
+    named.name = "인스타 프로필 링크"
+    db_session.commit()
+    make_url(db_session, me, "plain1")
+
+    items = get(client, me).json()["data"]["items"]
+
+    assert {item["code"]: item["name"] for item in items} == {
+        "named1": "인스타 프로필 링크",
+        "plain1": None,
+    }
 
 
 def test_link_without_clicks_counts_zero(client, db_session, me):

@@ -193,7 +193,8 @@ def test_click_for_missing_link_is_dropped_without_blocking_others(
 ):
     # seed.sql · 백업 복원처럼 링크 행이 지워진 뒤, 캐시에 남은 옛 id 로 들어온 클릭
     with session_factory() as db:
-        db.connection().exec_driver_sql("PRAGMA foreign_keys=ON")  # SQLite 는 기본으로 꺼져 있다
+        if db.get_bind().dialect.name == "sqlite":  # SQLite 는 외래키 검사가 기본으로 꺼져 있다
+            db.connection().exec_driver_sql("PRAGMA foreign_keys=ON")
     queue = ClickQueue(redis)
     queue.enqueue(row(url.id + 999))
     queue.enqueue(row(url.id))

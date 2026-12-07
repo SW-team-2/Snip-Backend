@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from app.schemas.common import CamelModel, UtcDatetime, has_control_char, user_message_error
 
@@ -17,9 +17,43 @@ CODE_PATTERN = re.compile(rf"^[A-Za-z0-9_-]{{{CODE_MIN_LENGTH},{CODE_MAX_LENGTH}
 # 코드 패턴(4~10자, 영숫자·_·-)에 맞는 경로만 적는다. 새 경로를 추가하면 여기도 추가할 것.
 RESERVED_CODES = frozenset({"docs", "redoc", "healthz", "metrics"})
 
+# DB 컬럼 urls.name(VARCHAR(50)) 과 같아야 한다.
+LINK_NAME_MAX_LENGTH = 50
+
 
 def _invalid_url(message: str):
     return user_message_error(message, status_code=400, code="INVALID_URL")
+
+
+def _normalize_link_name(value: str | None) -> str | None:
+    """링크 이름: 앞뒤 공백을 지우고, 비면 None(이름 없음)."""
+    if value is None:
+        return None
+    value = value.strip()
+    if not value:
+        return None
+    if len(value) > LINK_NAME_MAX_LENGTH:
+        raise user_message_error(f"링크 이름은 {LINK_NAME_MAX_LENGTH}자 이하여야 합니다.")
+    if has_control_char(value):
+        raise user_message_error("링크 이름에 사용할 수 없는 문자가 있습니다.")
+    return value
+
+
+def _validate_expires_at(value: datetime | None) -> datetime | None:
+    """만료 시각: 시간대가 없으면 UTC 로 보고, 현재 이후만 받는다. None 은 만료 없음."""
+    if value is None:
+        return None
+    value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    if value <= datetime.now(UTC):
+        raise user_message_error("만료 시각은 현재 이후여야 합니다.")
+    return value
+
+
+# 길이 제한은 한국어 메시지를 내기 위해 검증기에서 직접 검사하고, 문서에만 표기한다.
+_LINK_NAME_DESCRIPTION = (
+    f"링크 이름. 앞뒤 공백을 지운 뒤 {LINK_NAME_MAX_LENGTH}자 이하. "
+    "null · 빈 문자열(공백만 포함)이면 이름 없음."
+)
 
 
 class LinkCreateRequest(CamelModel):
@@ -36,6 +70,12 @@ class LinkCreateRequest(CamelModel):
     expires_at: datetime | None = Field(
         default=None,
         description="만료 시각(UTC). null 이면 만료 없음. 시간대가 없으면 UTC 로 간주한다.",
+    )
+    name: str | None = Field(
+        default=None,
+        json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
+        description=_LINK_NAME_DESCRIPTION,
+        examples=["인스타 프로필 링크"],
     )
 
     @field_validator("original_url")
@@ -75,12 +115,45 @@ class LinkCreateRequest(CamelModel):
     @field_validator("expires_at")
     @classmethod
     def validate_expires_at(cls, value: datetime | None) -> datetime | None:
-        if value is None:
-            return None
-        value = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
-        if value <= datetime.now(UTC):
-            raise user_message_error("만료 시각은 현재 이후여야 합니다.")
-        return value
+        return _validate_expires_at(value)
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return _normalize_link_name(value)
+
+
+class LinkUpdateRequest(CamelModel):
+    """PATCH /api/links/{linkId}. 보낸 필드만 바꾼다 (생략한 필드는 그대로)."""
+
+    name: str | None = Field(
+        default=None,
+        json_schema_extra={"maxLength": LINK_NAME_MAX_LENGTH},
+        description=_LINK_NAME_DESCRIPTION + " 링크 이름을 지우려면 null 을 보낸다.",
+        examples=["인스타 프로필 링크"],
+    )
+    expires_at: datetime | None = Field(
+        default=None,
+        description="만료 시각(UTC). 현재 이후만 받는다. 만료를 없애려면 null 을 보낸다. "
+        "시간대가 없으면 UTC 로 간주한다.",
+    )
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        return _normalize_link_name(value)
+
+    @field_validator("expires_at")
+    @classmethod
+    def validate_expires_at(cls, value: datetime | None) -> datetime | None:
+        return _validate_expires_at(value)
+
+    @model_validator(mode="after")
+    def require_any_field(self) -> "LinkUpdateRequest":
+        # 생략과 null 을 구분한다: null 은 지우기, 생략은 그대로 두기.
+        if not self.model_fields_set:
+            raise user_message_error("바꿀 항목(name 또는 expiresAt)을 보내 주세요.")
+        return self
 
 
 LinkStatus = Literal["active", "expired"]
@@ -89,6 +162,7 @@ LinkStatus = Literal["active", "expired"]
 class Link(CamelModel):
     id: int = Field(description="DB PK. `/api/links/{linkId}/...` 경로에 사용")
     code: str = Field(description="단축 코드. 리다이렉트 경로에 사용")
+    name: str | None = Field(description="링크 이름. 없으면 null")
     short_url: str
     original_url: str
     created_at: UtcDatetime

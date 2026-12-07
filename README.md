@@ -5,7 +5,7 @@
 URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집, 분석 대시보드 API를 제공하며 **DB 모델과 마이그레이션도 이 저장소에서 관리**합니다.
 
 > **Status**
-> v0.4.5 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2), 앱 안 브라우저 유입 경로 판별(v0.4.3), 무작위 사용자 id(v0.4.4), IP 별 요청 제한(v0.4.5, 기본 꺼짐)을 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
+> v0.4.8 — 2026-09-23 팀 회의에서 응답 규칙 · 인증 범위 · 집계 기준 · MVP 범위를 확정했고(v0.2), 이후 링크 삭제(v0.4), 유입 경로 집계 정리(v0.4.1), 코드 길이 · 증감률 기준 수정(v0.4.2), 앱 안 브라우저 유입 경로 판별(v0.4.3), 무작위 사용자 id(v0.4.4), IP 별 요청 제한(v0.4.5, 기본 꺼짐), 링크 이름(v0.4.6, v0.4.7 에서 용어 변경), 만료 시각 수정(v0.4.8)을 반영했습니다. 변경 이력은 명세의 `info.description` 에 있습니다.
 > 스펙 원본은 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) 이며, 진행 상태는 Notion `스닙 서비스 API` 표에서 추적합니다.
 
 <br>
@@ -21,6 +21,7 @@ URL 단축 코드 발급, 단축 코드 리다이렉트, 클릭 이벤트 수집
 
 - 원본 URL 입력 후 고유 단축 코드 발급
 - 링크 만료일 설정
+- 링크 이름 저장 · 수정 (대시보드에서 링크 구분)
 - 내가 만든 링크 목록 조회
 - 링크 삭제 (soft delete — 클릭 기록은 보존, 단축 주소는 410 안내)
 
@@ -116,8 +117,14 @@ uvicorn app.main:app --reload --port 8000
 참고:
 
 ```bash
-# 테스트 (앱)
+# 테스트 (앱): 인메모리 SQLite 로 빠르게
 pytest
+
+# 테스트 (앱, Postgres): Jenkins Test 단계와 같은 DB. 커밋 전에 권장 (#46)
+# 개발 DB(5432)와 별도인 테스트 전용 DB(5433). 데이터는 메모리에만 저장하고, 실행할 때마다 스키마를 새로 만든다.
+docker run -d --name snip-test-db -p 5433:5432 -e POSTGRES_USER=snip -e POSTGRES_PASSWORD=snip -e POSTGRES_DB=snip_test --tmpfs /var/lib/postgresql/data postgres:16
+TEST_DATABASE_URL=postgresql://snip:snip@localhost:5433/snip_test pytest
+docker rm -f snip-test-db   # 정리
 
 # 테스트 (Jenkins 실패 분석 스크립트, ci/ 에서 실행)
 cd ci && pip install -r requirements-dev.txt && python -m pytest -q
@@ -149,15 +156,16 @@ mutmut show <변이 이름>    # 변이 내용 (diff)
 
 ## 📖 API 명세
 
-전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.5)을 기준으로 합니다.
+전체 명세는 [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (v0.4.8)을 기준으로 합니다.
 
-### 엔드포인트 (8개)
+### 엔드포인트 (9개)
 
 | Method | Path | 설명 |
 | --- | --- | --- |
 | `POST` | `/api/users` | 닉네임 등록(201) / 재진입(200) |
 | `POST` | `/api/links` | 단축 링크 생성 |
 | `GET` | `/api/links` | 내 링크 목록 조회 |
+| `PATCH` | `/api/links/{linkId}` | 링크 이름(`name`) · 만료 시각(`expiresAt`) 수정. 보낸 필드만 변경, null 이면 삭제 · 만료 해제 |
 | `DELETE` | `/api/links/{linkId}` | 링크 삭제 (소프트 삭제, 204). 이후 단축 주소로 접속하면 410 안내 페이지 |
 | `GET` | `/api/links/{linkId}/analytics` | 분석 대시보드 일괄 조회 |
 | `GET` | `/{code}` | 단축 코드 리다이렉트 |
@@ -202,6 +210,7 @@ X-User-Id: 1546323825
   "data": {
     "id": 12,
     "code": "aB3xY9",
+    "name": null,
     "shortUrl": "http://localhost:8000/aB3xY9",
     "originalUrl": "https://www.sogang.ac.kr/very/long/path",
     "createdAt": "2026-09-23T05:12:33Z",
