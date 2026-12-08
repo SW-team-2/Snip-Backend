@@ -47,7 +47,8 @@ post { failure }
 | `run_analysis.sh` | Jenkinsfile 이 부르는 진입점. 로그 마지막 200줄과 `junit.xml`(있으면)을 분석 컨테이너에 넣고 아래 두 스크립트를 실행한 뒤 `analysis.json` 을 꺼낸다 |
 | `analyze_failure.py` | 입력 정리(junit 실패 테스트 또는 로그 마지막 N줄, 색상 코드 제거, 비밀값 가림) → Claude API(구조화 출력) → JSON. 재현 명령은 복사해 바로 실행할 한 줄로 정리(#54) |
 | `run_stage_notify.sh` | Build · Test 통과 뒤 단계 실패 알림 진입점 (#139). 실패 단계 이름과 `deploy.log`(있으면)를 알림 컨테이너에 넣고 `notify.py --stage` 실행. pip 설치 없음 |
-| `notify.py` | JSON → Discord Embed. `--stage` 모드는 AI 분석 없이 실패 단계 · 로그 끝 50줄 (#139). 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도. 모델이 쓴 문장의 `_` `*` 같은 서식 문자는 이스케이프(#51), 재현 명령·근거는 코드 블록 |
+| `run_poll_notify.sh` | 웹훅 대신 폴링(pollSCM)으로 시작한 빌드 알림 진입점 (#148). `Resolve target` 단계에서 빌드 원인이 SCM 폴링이고 GitHub push 가 아니면 `notify.py --poll-trigger` 실행. pip 설치 없음 |
+| `notify.py` | JSON → Discord Embed. `--stage` 모드는 AI 분석 없이 실패 단계 · 로그 끝 50줄 (#139). `--poll-trigger` 모드는 웹훅 점검 요청 (#148). 표준 라이브러리만 사용, 멘션 끔, 429·5xx 는 1번 재시도. 모델이 쓴 문장의 `_` `*` 같은 서식 문자는 이스케이프(#51), 재현 명령·근거는 코드 블록 |
 | `requirements.txt` | 분석 컨테이너에서 설치하는 패키지 (`anthropic`) |
 | `tests/` | Claude · Discord 를 가짜로 바꾼 단위 테스트 (실제 API 호출 없음, 비용 없음) |
 

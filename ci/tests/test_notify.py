@@ -312,6 +312,31 @@ def test_main_stage_mode_missing_log_still_sends(tmp_path, monkeypatch):
     assert "로그 파일을 남기지 않습니다" in sent["embeds"][0]["description"]
 
 
+def test_poll_embed_asks_to_check_webhook():
+    embed = notify.build_poll_embed(ENV)
+    assert embed["title"] == "웹훅 대신 폴링으로 빌드 시작: snip-backend-dev #42"
+    assert embed["url"] == ENV["BUILD_URL"]
+    assert embed["color"] == notify.COLOR_POLL_TRIGGER
+    assert "Recent Deliveries" in embed["description"]
+    assert embed["fields"] == [{"name": "브랜치 · 커밋", "value": "demo/fail · 7de8613"}]
+
+
+def test_poll_embed_without_build_info():
+    embed = notify.build_poll_embed({})
+    assert embed["title"].endswith("jenkins #?")
+    assert "url" not in embed and "fields" not in embed
+
+
+def test_main_poll_trigger_mode_sends(monkeypatch, capsys):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", WEBHOOK)
+    opener = FakeOpener(204)
+    assert notify.main(["--poll-trigger"], opener=opener) == 0
+    assert "폴링 시작" in capsys.readouterr().out
+    sent = json.loads(opener.requests[0].data)
+    assert sent["embeds"][0]["title"].startswith("웹훅 대신 폴링으로 빌드 시작")
+    assert sent["allowed_mentions"] == {"parse": []}
+
+
 def test_main_requires_analysis_file_or_stage():
     with pytest.raises(SystemExit):
         notify.main([])
