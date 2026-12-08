@@ -255,7 +255,7 @@ main() {
   command -v curl >/dev/null || die "curl 이 없습니다"
   preflight
   case " $PHASES " in *" c "*)
-    prom_query 'up{job="kube-state-metrics"}' | grep -q '"value":\[[0-9.]*,"1"\]' ||
+    grep -q '"value":\[[0-9.]*,"1"\]' <<<"$(prom_query 'up{job="kube-state-metrics"}')" ||
       log "경고: Prometheus 가 kube-state-metrics 를 수집하지 않습니다 (#85). c 의 OOMKilled · PodRestarting 알림은 울리지 않습니다" ;;
   esac
   confirm "실험 c2 ($PHASES): snip-chaos 의 API · DB Pod 를 강제로 지우고 메모리 상한을 ${MEM_LIMIT} 로 낮춥니다 (최대 약 20분)."

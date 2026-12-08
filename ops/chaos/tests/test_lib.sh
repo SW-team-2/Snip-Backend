@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016,SC2034
 # lib.sh 의 잠금 · 실행 ID · 정리 범위 시험 (#134). 서버 · 쿠버네티스 없이 가짜 kubectl 로 돈다.
 #   bash ops/chaos/tests/test_lib.sh      (Linux · WSL: flock 필요)
 # 정적 검사 (ops 폴더에서):
 #   docker run --rm -v "$PWD:/ops:ro" -w /ops koalaman/shellcheck:stable -x -P SCRIPTDIR chaos/*.sh chaos/tests/*.sh
 # check 는 검사식을 작은따옴표 문자열로 받아 나중에 eval 한다 → 그 안의 $ · 변수 사용을 shellcheck 가 못 본다.
-# shellcheck disable=SC2016,SC2034
+#   그래서 2행에서 SC2016 · SC2034 를 끔. 파일 전체에 걸리려면 shebang 바로 다음 줄이어야 함.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
