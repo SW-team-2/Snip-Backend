@@ -24,8 +24,10 @@ PHASE_GAP_SECONDS="${PHASE_GAP_SECONDS:-60}"
 PHASE_ALERT_CLEAR="${PHASE_ALERT_CLEAR:-300}"   # 다음 단계 전에 이전 단계 경보가 풀리기를 기다리는 최대 시간(초)
 BACKUP_NOW="${BACKUP_NOW:-0}"                         # after 에서 1 이면 장애 직전에 백업을 하나 더 만든다 (RPO 가 거의 0)
 RESTORE_JOB="$CHAOS_DIR/c4-restore-job.yaml"
+RESTORE_FILE="${RESTORE_FILE:-}"                      # after 에서 복원할 백업 파일 이름. 비우면 복원 Job 이 자동 선택
 
 SUMMARY=""
+RESTORED_FROM=""                                      # 복원 Job 이 실제로 고른 파일 (측정 표 · RPO 에 쓴다)
 DB_SCALED_DOWN=0
 
 counts() {
@@ -46,7 +48,7 @@ file_epoch() {
   python3 - "$1" <<'PY'
 import re, sys
 from datetime import datetime, timezone
-m = re.search(r"snip-(\d{8}T\d{6}Z)\.dump", sys.argv[1])
+m = re.search(r"snip-(\d{8}T\d{6}Z)\.(dump|suspect)", sys.argv[1])
 print(int(datetime.strptime(m.group(1), "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()) if m else "")
 PY
 }
@@ -80,9 +82,12 @@ recover() {
   if [ "$MODE" = after ]; then
     [ -f "$RESTORE_JOB" ] || die "c4-restore-job.yaml 이 없습니다"
     kc delete job snip-db-restore --ignore-not-found >/dev/null
-    kubectl apply -f "$RESTORE_JOB" >/dev/null
+    # RESTORE_FILE 이 있으면 복원 Job 의 BACKUP_FILE 값을 채워 적용한다 (env 줄에만 걸리게 '- name:' 으로 고정. 값은 main 에서 검사)
+    sed "/^ *- name: BACKUP_FILE/{n;s|value: \"\"|value: \"$RESTORE_FILE\"|;}" "$RESTORE_JOB" | kubectl apply -f - >/dev/null
+    RESTORED_FROM=""
     if kc wait --for=condition=complete job/snip-db-restore --timeout=600s >/dev/null; then
-      event DB_RESTORED "$(kc logs job/snip-db-restore | awk '/^RESTORE_FROM /{print "백업에서 복원:", $2}')"
+      RESTORED_FROM=$(kc logs job/snip-db-restore | awk '/^RESTORE_FROM /{print $2}' | tail -1)
+      event DB_RESTORED "$(kc logs job/snip-db-restore | awk '/^SKIP /{s=s" 건너뜀 "$2} /^RESTORE_FROM /{r="백업에서 복원: "$2} END{print r s}')"
     else
       event RESTORE_FAILED "복원 Job 실패: $(kc logs job/snip-db-restore 2>&1 | tail -3 | tr '\n' ' ')"
     fi
@@ -123,6 +128,12 @@ run_phase() {
     wait_report "$fault_at" || true
   fi
   recover
+  # 측정은 마지막 백업이 아니라 복원 Job 이 실제로 고른 파일 기준 (RESTORE_FILE · 자동 선택에서 건너뜀이 있으면 다르다)
+  if [ -n "$RESTORED_FROM" ]; then
+    [ "$(basename "$RESTORED_FROM")" = "$(basename "${bk:-none}")" ] || event RESTORE_NOT_LATEST "$phase: 마지막 백업 ${bk:-없음} 대신 $RESTORED_FROM 에서 복원"
+    bk=$RESTORED_FROM
+    bk_epoch=$(file_epoch "$bk")
+  fi
   wait_service
   to=$(date +%s)
   read -r a_users a_urls a_clicks < <(counts)
@@ -178,6 +189,7 @@ restore() {
 main() {
   preflight
   if [ "$MODE" = after ]; then
+    case "$RESTORE_FILE" in *[!A-Za-z0-9._-]*) die "RESTORE_FILE 은 백업 파일 이름만 씁니다 (예: snip-20261207T124736Z.dump): $RESTORE_FILE" ;; esac
     kc get cronjob snip-db-backup >/dev/null 2>&1 || die "백업 CronJob 이 없습니다: kubectl apply -f $CHAOS_DIR/c4-backup.yaml"
     [ "$BACKUP_NOW" = 1 ] || last_backup >/dev/null || die "성공한 백업이 없습니다. 첫 백업: kubectl -n $NAMESPACE create job --from=cronjob/snip-db-backup snip-db-backup-first"
   fi

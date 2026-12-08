@@ -1,8 +1,13 @@
-# 실험 c4 복구: 가장 최근 백업으로 snip-chaos DB 를 되살린다 (#74). c4-db-restore.sh 가 MODE=after 에서 쓴다.
+# 실험 c4 복구: 백업으로 snip-chaos DB 를 되살린다 (#74). c4-db-restore.sh 가 MODE=after 에서 쓴다.
+# 고르는 파일: BACKUP_FILE 이 있으면 그 파일, 없으면 최근 .dump 부터 alembic_version 테이블이 들어 있는 첫 파일
+#   (pg_dump 는 빈 테이블도 목록에 넣으므로 행이 있는지는 보지 않는다. 빈 DB 를 거르는 것은 c4-backup.yaml 의 검사다)
+# (.suspect 는 고르지 않는다. 검사는 c4-backup.yaml 참고)
 #   kubectl -n snip-chaos delete job snip-db-restore --ignore-not-found
 #   kubectl apply -f ops/chaos/c4-restore-job.yaml
+#   파일 지정: sed '/^ *- name: BACKUP_FILE/{n;s|value: ""|value: "snip-20261207T124736Z.dump"|;}' ops/chaos/c4-restore-job.yaml | kubectl apply -f -
+#   백업 목록: 백업 Job 로그(BACKUP · SUSPECT 줄) 또는 이 Job 로그의 CANDIDATE 줄
 #   kubectl -n snip-chaos wait --for=condition=complete job/snip-db-restore --timeout=300s
-#   kubectl -n snip-chaos logs job/snip-db-restore        # RESTORE_FROM <파일> · RESTORED
+#   kubectl -n snip-chaos logs job/snip-db-restore        # RESTORE_FROM <파일> <행 수> · RESTORED
 # --clean --if-exists: 남아 있는 테이블은 지우고 다시 만든다 (테이블이 없어도 오류 없음). alembic_version 도 함께 되살아난다.
 apiVersion: batch/v1
 kind: Job
@@ -22,6 +27,8 @@ spec:
         - name: restore
           image: postgres:16
           env:
+            - name: BACKUP_FILE             # 비우면 자동 선택. 파일 이름만 (예: snip-20261207T124736Z.dump)
+              value: ""
             - name: POSTGRES_USER
               valueFrom: {secretKeyRef: {name: snip-env, key: POSTGRES_USER}}
             - name: POSTGRES_PASSWORD
@@ -33,9 +40,19 @@ spec:
             - -c
             - |
               set -e
-              f=$(ls -1t /backup/*.dump 2>/dev/null | head -1)
-              [ -n "$f" ] || { echo "NO_BACKUP"; exit 1; }
-              echo "RESTORE_FROM $f"
+              ls -1t /backup/ 2>/dev/null | grep -E '\.(dump|suspect)$' | head -15 | sed 's/^/CANDIDATE /'
+              if [ -n "$BACKUP_FILE" ]; then
+                f=/backup/$(basename "$BACKUP_FILE")
+                [ -f "$f" ] || { echo "NO_SUCH_BACKUP $f"; exit 1; }
+              else
+                f=""
+                for c in $(ls -1t /backup/*.dump 2>/dev/null); do
+                  if pg_restore --list "$c" 2>/dev/null | grep -q 'TABLE DATA public alembic_version '; then f=$c; break; fi
+                  echo "SKIP $c (읽을 수 없거나 alembic_version 테이블이 없음)"
+                done
+                [ -n "$f" ] || { echo "NO_BACKUP"; exit 1; }
+              fi
+              echo "RESTORE_FROM $f $(cat "$f.rows" 2>/dev/null || true)"
               until pg_isready -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB"; do sleep 2; done
               PGPASSWORD="$POSTGRES_PASSWORD" pg_restore --clean --if-exists --no-owner \
                 -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$f"
