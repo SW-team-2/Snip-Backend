@@ -15,7 +15,12 @@ pipeline {
     agent any
 
     // 브랜치 push 시 GitHub Webhook으로 실행 (Job: Pipeline script from SCM)
-    triggers { githubPush() }
+    // 웹훅이 끊겨도 dev 는 5분마다 GitHub 변경을 확인해 빌드 (#148). 운영 잡은 빈 값 → 폴링 없음
+    //   트리거는 이 Jenkinsfile 로 빌드가 한 번 돈 뒤 잡에 등록된다
+    triggers {
+        githubPush()
+        pollSCM(env.JOB_NAME == 'snip-backend-dev' ? 'H/5 * * * *' : '')
+    }
 
     environment {
         DOCKERHUB_CREDENTIALS = 'dockerhub-credentials'
