@@ -58,6 +58,9 @@ docker exec snip-prometheus wget -qO- http://localhost:9090/api/v1/rules | grep 
 
 실험끼리는 **알림이 해결된 뒤**(보통 5분 안팎) 실행한다. 스크립트가 firing 중인 알림이 있으면 시작하지 않는다.
 
+실험은 한 번에 하나만 돈다 (#134, 잠금 파일 `~/.snip-chaos.lock`). 다른 실험 · `cleanup.sh` · `set-image.sh` 가 돌고 있으면 바로 멈추고 누가 언제부터 잡았는지 보여 준다.
+공지는 그대로 한다 (잠금은 같은 서버 계정끼리만 막는다).
+
 ### 3) 서버에 복사
 
 `ops/chaos` 는 `ops/scenarios/scenario.py` 를, c1 은 `loadtest/seed.sql` 을 쓰므로 세 폴더를 같은 곳에 둔다.
@@ -107,13 +110,16 @@ tail -f ~/snip-chaos-results/c2-before.log   # Ctrl-C 로 빠져나와도 실험
 **코드로 해결하는 실험(c1 · c3 · c5)은 before 와 after 의 이미지가 해결 코드만 달라야 한다.** before 는 해결이 머지되기 직전의 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)로 실험 환경을 맞춘다. 운영 이미지(`prod-*`)로 before 를 돌리면 그 사이 다른 변경까지 차이에 섞인다. 이미지 번호는 Jenkins `snip-backend-dev` 빌드 번호다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
-kubectl -n snip-chaos rollout status deploy/snip-api && curl -s localhost:5005/healthz   # version 확인
+cd ~/snip-ops/chaos && ./set-image.sh dev-N && curl -s localhost:5005/healthz   # version 확인
 ```
+
+**이미지는 `set-image.sh` 로 바꾼다** (#125). `snip-api` · `migrate` 이미지를 바꾸고 rollout 을 기다린 뒤, 실험용 배포 이력 `~/snip-backend/chaos-deploy-history.jsonl`(`CHAOS_HISTORY`)에 한 줄 남긴다. AI 분석(ops-mcp `get_deployment_history`)이 실험 경보 때 이 이력을 읽어 "직전 배포" 를 근거로 쓴다. `kubectl set image` · `kubectl rollout undo` 를 직접 쓰면 이력이 남지 않는다. 사람이 되돌릴 때도 `./set-image.sh dev-<이전> --reason rollback`.
+- 이력 파일은 모니터링 compose 가 ops-mcp 에 읽기 전용으로 마운트한다. 처음 한 번 `touch ~/snip-backend/chaos-deploy-history.jsonl`.
+- rollout 이 실패해도 `result: failed` 로 기록하고 종료 코드 1.
 
 ```bash
 cd ~/snip-ops/chaos && MODE=before ./c1-list-db.sh
-# ... 해결 적용 (예: kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N) ...
+# ... 해결 적용 (예: ./set-image.sh dev-M) ...
 cd ~/snip-ops/chaos && MODE=after ./c1-list-db.sh
 ```
 
@@ -125,7 +131,7 @@ LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 �
 ```
 
 - 시작할 때 실험 DB 에 `loadtest/seed.sql` 로 대량 데이터(사용자 `loadtest`, 링크 1만 · 클릭 50만)를 다시 채운다. 서버에 복사할 때 `loadtest` 도 함께 복사한다. 이 데이터는 after 실행에도 쓰므로 끝나도 지우지 않는다.
-- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
+- 부하는 k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6-<실행 ID>`)로 프론트와 같은 요청 `GET /api/links?page=1&pageSize=100&sort=createdAtDesc` 를 보낸다. 요청하는 사용자는 기본이 링크 1개인 실험 사용자(`LIST_AS=chaos`), `LIST_AS=loadtest` 면 링크 1만 개 사용자.
 - 전후 비교가 공정하도록 부하는 알림과 상관없이 항상 `LOAD_MINUTES` 분을 채운다. 결과 파일 끝에 **c1 측정** 표(p50 · p95 · p99 · 실패율 · 처리 못 한 요청)가 붙는다.
 - **공용 서버 CPU 주의**: 개선 전 코드는 요청마다 클릭 50만 건을 읽는다. 짧게 돌려 보고 p95 가 500ms 를 넘는 가장 낮은 `LIST_RPS` 를 고른 뒤, after 도 같은 값으로 실행한다.
 - 추가 변수: `LIST_RPS`(20), `LOAD_MINUTES`(8), `LIST_AS`(chaos), `SEED`(1), `SEED_LINKS` · `SEED_CLICKS` · `SEED_SKEW`(10000 · 500000 · 3), `SEED_SQL`(경로 직접 지정), `K6_IMAGE`
@@ -137,8 +143,7 @@ LIST_RPS=20 MODE=before ./c1-list-db.sh                                  # 본 �
 **해결 적용 (MODE=after 전)**: 해결이 들어간 main 이 dev 로 배포되면(`snip-backend-dev` 빌드 번호 N) 실험 환경 이미지를 바꾼다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-N migrate=hjkim18/snip-backend:dev-N
-kubectl -n snip-chaos rollout status deploy/snip-api
+./set-image.sh dev-N
 LIST_RPS=<before 와 같은 값> MODE=after ./c1-list-db.sh
 ```
 
@@ -216,7 +221,7 @@ PHASES="a" MODE=before ./c4-db-restore.sh                       # 단계 하나�
 - 복구: before 는 백업이 없어 API 재시작(마이그레이션)으로 빈 테이블만 만든다. after 는 `c4-restore-job.yaml` 로 복원한다. 파일은 `RESTORE_FILE`(파일 이름)로 지정하고, 비우면 최근 백업부터 alembic_version 데이터가 들어 있는 첫 파일을 고른다.
 - 백업 검사(`c4-backup.yaml`): 테이블이 없으면 백업하지 않고, 직전 백업보다 urls 가 절반 아래로 줄면 `.suspect` 로 따로 둔다(둘 다 Job 실패). 장애 중 백업이 정상 백업을 밀어내지 않게 하기 위해서다. 의도한 대량 삭제 뒤에는 `kubectl -n snip-chaos set env cronjob/snip-db-backup ALLOW_DROP=1` 로 한 번 허용하고 `ALLOW_DROP-` 로 되돌린다.
 - 결과 파일 끝 **c4 측정** 표: 단계별 복구 시간(RTO), 장애 직전 → 복구 뒤 행 수(users · urls · clicks), 마지막 백업 이후 시간(RPO), 복원한 백업 파일.
-- 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
+- 추가 변수: `PHASES`(`a b`), `PHASE_ALERT_TIMEOUT`(180), `PHASE_GAP_SECONDS`(60), `PHASE_ALERT_CLEAR`(300, 다음 단계 전에 이전 단계 경보가 풀리기를 기다리는 최대 초), `BACKUP_NOW`(after 에서 1 이면 장애 직전에 백업을 하나 더 만든다)
 
 **해결 적용 (MODE=after 전, 팀 확인 후)**: 10분마다 `pg_dump` 백업. 백업은 DB 와 다른 PVC 에 두고, StorageClass `local-path-retain`(삭제 정책 Retain)이라 PVC 나 namespace 를 지워도 볼륨이 남는다.
 
@@ -237,7 +242,7 @@ MODE=after ./c4-db-restore.sh
 cd ~/snip-ops/chaos && MODE=before ./c5-code-scan.sh
 ```
 
-- 실험 링크 `SEED_LINKS`(100)개를 `c5` + 소문자 · 숫자 2자(1,296개 공간) 코드로 만들고, k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6`)가 같은 공간을 `SCAN_SEED` 로 섞은 순서로 초당 `SCAN_RATE`(30)건, `SCAN_DURATION`(300)초 동안 대입한다. 전후 비교가 공정하도록 대입은 알림과 상관없이 끝까지 돈다.
+- 실험 링크 `SEED_LINKS`(100)개를 `c5` + 소문자 · 숫자 2자(1,296개 공간) 코드로 만들고, k6(`grafana/k6:2.3.0`, 컨테이너 `snip-chaos-k6-<실행 ID>`)가 같은 공간을 `SCAN_SEED` 로 섞은 순서로 초당 `SCAN_RATE`(30)건, `SCAN_DURATION`(300)초 동안 대입한다. 전후 비교가 공정하도록 대입은 알림과 상관없이 끝까지 돈다.
 - 공격자와 정상 사용자는 같은 서버에서 들어가 API 에 같은 IP 로 보인다. 프록시 뒤 서로 다른 사용자를 재현하려고 k6 가 `X-Forwarded-For` 를 다르게 보낸다(공격자 `ATTACKER_IP`, 정상 사용자 `USER_IP` 가 초당 `USER_RPS`(1)건 실험 링크 요청).
 - 시작할 때 요청 제한이 MODE 와 맞는지 확인한다. before 에서 429 가 나오거나, after 에서 429 가 없거나 다른 `X-Forwarded-For` 까지 막히면 시작하지 않는다.
 - 결과 파일 끝 **c5 결과** 표: 대입으로 찾아낸 링크 수, 대입 요청 상태별 수(302 · 404 · 429), 정상 사용자 리다이렉트 p95 · p99와 429 수, `snip_rate_limited_total` 증가량, 429 응답 형식(after).
@@ -251,7 +256,7 @@ cd ~/snip-ops/chaos && MODE=before ./c5-code-scan.sh
 **해결 적용 (MODE=after 전)**: before 는 해결 머지 직전 main 이미지(`dev-N`), after 는 해결이 들어간 main 이미지(`dev-M`)에 설정을 켠다.
 
 ```bash
-kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-M migrate=hjkim18/snip-backend:dev-M
+./set-image.sh dev-M
 kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED=true FORWARDED_ALLOW_IPS=10.244.0.0/16
 kubectl -n snip-chaos rollout status deploy/snip-api
 MODE=after ./c5-code-scan.sh       # SCAN_* 는 before 와 같은 값
@@ -271,8 +276,11 @@ kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED- FORWARDED_ALLO
 - **타임라인** — 실험 사건(장애 시작 · 복구), Prometheus 알림 firing, 에이전트 로그(알림 수신 · 분석 완료 · 보고)를 시각순으로
 - **소요 시간** — 장애 시작부터 알림 firing · 에이전트 수신 · 분석 완료 · Discord 보고 · 복구 확인까지
 - **AI 보고 내용** — 에이전트가 남긴 분석 결과(원인, 근거, 권장 조치, 신뢰도)
+- **실험별 측정표** (c1 · c3 · c4) — `<결과>.measure.md` 에 따로 쓰고 결과 끝에 붙인다
 
-알림 해결 보고 등은 스크립트가 끝난 뒤 올 수 있다. 몇 분 뒤 다시 만든다:
+경보는 장애를 낸 시각 뒤에 시작된(activeAt) 것만 그 장애의 탐지로 센다. 이전 단계에서 울려 아직 firing 인 경보는 건너뛴다.
+
+알림 해결 보고 등은 스크립트가 끝난 뒤 올 수 있다. 몇 분 뒤 다시 만든다(측정표는 `.measure.md` 에서 다시 붙는다):
 
 ```bash
 ./timeline.sh ~/snip-chaos-results/c1-list-db-before-<시각>.events.tsv
@@ -296,17 +304,24 @@ Discord 보고 화면은 캡처해 같은 폴더에 둔다. Epic #70 에는 아�
 | `NAMESPACE` | `snip-chaos` | 다른 값이면 시작하지 않는다 |
 | `API_URL` | `http://localhost:5005` | 실험 API. 운영 · 개발 포트(8000 · 8080 · 8081 · 8888)면 시작하지 않는다 |
 | `RESULTS_DIR` | `~/snip-chaos-results` | 결과 폴더 |
-| `CHAOS_USER` | `ops-chaos` | 실험 사용자 이름의 앞부분. 이 이름으로 시작하는 사용자 데이터를 끝에 지운다 |
+| `CHAOS_USER` | `ops-chaos` | 실험 사용자 이름의 앞부분. 실행마다 `ops-chaos-<실행 ID>`(예: `c3b07141043`)로 쓰고, 끝에는 **그 실행분만** 지운다. 실행 ID 는 결과 맨 위에 나온다. 실행 ID 포함 21자 이하 |
+| `CHAOS_LOCK` | `~/.snip-chaos.lock` | 실험 잠금 파일 (#134) |
 | `TRAFFIC_RPS` | `2` | 배경 트래픽. 알림 규칙은 분당 3건 이상일 때만 판단한다 |
 | `BASELINE_SECONDS` | `60` | 장애 전 정상 트래픽 시간 |
 | `ALERT_TIMEOUT` · `REPORT_TIMEOUT` | `600` · `300` | 알림 · 보고를 기다리는 최대 초 |
 | `YES=1` | | 확인 질문을 건너뛴다. 백그라운드(`nohup ... &`)로 돌릴 때는 꼭 붙인다 |
 | `IGNORE_FIRING` | | 시작 전 점검에서 무시할 firing 알림 이름 (공백 구분) |
+| `CHAOS_HISTORY` | `~/snip-backend/chaos-deploy-history.jsonl` | `set-image.sh` 가 쓰는 실험용 배포 이력 (ops-mcp 가 읽음) |
+| `ROLLOUT_TIMEOUT` | `420s` | `set-image.sh` 의 rollout 대기 |
 
 ## 비정상 종료 뒤 정리
 
 ```bash
 cd ~/snip-ops/chaos && ./cleanup.sh   # 실험 사용자 데이터 · k6 컨테이너 정리, 메모리 상한이 바뀐 채 남았으면 알려 줌
 ```
+
+- `cleanup.sh` 는 **모든 실행분**(`ops-chaos*` 사용자, `snip-chaos-k6*` 컨테이너)을 지우므로, 실험이 돌고 있으면 멈춘다.
+- "다른 실험이 실행 중" 이 나오는데 그 실험이 이미 끝났다면, 남은 백그라운드 프로세스(트래픽 · 공격)가 잠금을 쥐고 있는 것이다.
+  그 프로세스는 아직 실험 환경에 요청을 보내고 있다. `fuser -v ~/.snip-chaos.lock` 으로 찾아 `kill` 한 뒤 `./cleanup.sh`.
 
 실험 환경을 통째로 지우려면 `kubectl delete ns snip-chaos` (PVC 삭제 정책이 Delete 라 데이터도 지워진다). 다시 만들 때는 위 1) 부터.

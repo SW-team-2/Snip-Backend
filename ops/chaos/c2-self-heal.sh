@@ -29,6 +29,7 @@ PHASE_GAP_SECONDS="${PHASE_GAP_SECONDS:-60}"          # 단계 사이 정상 트
 PROBE_INTERVAL="${PROBE_INTERVAL:-0.5}"
 
 ORIG_MEM_LIMIT=""
+ORIG_MEM_REQUEST=""
 MEM_CHANGED=0
 PROBE_PID=""
 PROBE_FILE=""
@@ -100,7 +101,18 @@ api_mem_mib() {
   [ -n "$pod" ] || return 0
   kc exec "$pod" -c snip-api -- sh -c \
     'cat /sys/fs/cgroup/memory.current 2>/dev/null || cat /sys/fs/cgroup/memory/memory.usage_in_bytes' 2>/dev/null |
-    awk '{printf "%d", $1/1048576}'
+    awk '{printf "%d", $1/1048576}' || true   # 재시작 중이라 못 읽으면 빈 값 (set -e 로 끝나지 않게)
+}
+
+# k8s 메모리 수량(128Mi, 1Gi 등)을 바이트로. 비어 있으면 빈 값.
+mem_bytes() {
+  [ -n "$1" ] || return 0
+  python3 - "$1" <<'PY2'
+import re, sys
+n, u = re.fullmatch(r"([0-9.]+)([A-Za-z]*)", sys.argv[1]).groups()
+mul = {"": 1, "k": 10**3, "M": 10**6, "G": 10**9, "Ki": 2**10, "Mi": 2**20, "Gi": 2**30}[u]
+print(int(float(n) * mul))
+PY2
 }
 
 # ── 단계 ────────────────────────────────────────────────────────────
@@ -159,11 +171,17 @@ PY
 phase_c() {
   local from to fault_at base peak=0 m restarts0 load_pid
   ORIG_MEM_LIMIT=$(kc get deploy snip-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="snip-api")].resources.limits.memory}')
+  ORIG_MEM_REQUEST=$(kc get deploy snip-api -o jsonpath='{.spec.template.spec.containers[?(@.name=="snip-api")].resources.requests.memory}')
   base=$(api_mem_mib)
-  event MEASURE "c: 평소 메모리 ${base:-?}MiB, 원래 상한 ${ORIG_MEM_LIMIT:-없음}"
+  event MEASURE "c: 평소 메모리 ${base:-?}MiB, 원래 상한 ${ORIG_MEM_LIMIT:-없음} · 요청 ${ORIG_MEM_REQUEST:-없음}"
   restarts0=$(api_restarts)
   from=$(date +%s.%N)
-  kc set resources deploy/snip-api -c snip-api --limits=memory="$MEM_LIMIT" >/dev/null
+  # 요청(requests)이 새 상한보다 크면 k8s 가 거부하므로 요청도 상한까지 낮춘다 (끝나면 둘 다 되돌림)
+  if [ -n "$ORIG_MEM_REQUEST" ] && [ "$(mem_bytes "$ORIG_MEM_REQUEST")" -gt "$(mem_bytes "$MEM_LIMIT")" ]; then
+    kc set resources deploy/snip-api -c snip-api --limits=memory="$MEM_LIMIT" --requests=memory="$MEM_LIMIT" >/dev/null
+  else
+    kc set resources deploy/snip-api -c snip-api --limits=memory="$MEM_LIMIT" >/dev/null
+  fi
   MEM_CHANGED=1
   event FAULT "c: snip-api 메모리 상한 ${ORIG_MEM_LIMIT} → ${MEM_LIMIT}, 부하 ${LOAD_CONCURRENCY}개 ${LOAD_SECONDS}초"
   fault_at=$(now_iso)
@@ -192,15 +210,20 @@ phase_c() {
 
 restore_mem() {
   [ "$MEM_CHANGED" = 1 ] || return 0
+  # 상한과 요청을 한 번에 되돌린다 (요청만 먼저 올리면 요청 > 상한 으로 거부된다)
+  local req_arg=()
+  [ -n "$ORIG_MEM_REQUEST" ] && req_arg=(--requests=memory="$ORIG_MEM_REQUEST")
   if [ -n "$ORIG_MEM_LIMIT" ]; then
-    kc set resources deploy/snip-api -c snip-api --limits=memory="$ORIG_MEM_LIMIT" >/dev/null
+    kc set resources deploy/snip-api -c snip-api --limits=memory="$ORIG_MEM_LIMIT" "${req_arg[@]}" >/dev/null
   else
+    # 원래 상한이 없었다면 상한을 먼저 지우고 요청을 되돌린다
     kc patch deploy snip-api --type=json \
       -p '[{"op":"remove","path":"/spec/template/spec/containers/0/resources/limits/memory"}]' >/dev/null
+    [ ${#req_arg[@]} -eq 0 ] || kc set resources deploy/snip-api -c snip-api "${req_arg[@]}" >/dev/null
   fi
   MEM_CHANGED=0
   kc rollout status deploy/snip-api --timeout=300s >/dev/null || log "경고: 상한을 되돌린 뒤 snip-api 가 Ready 가 아닙니다"
-  event MEM_RESTORED "c: 메모리 상한 ${ORIG_MEM_LIMIT:-없음} 으로 되돌림"
+  event MEM_RESTORED "c: 메모리 상한 ${ORIG_MEM_LIMIT:-없음} · 요청 ${ORIG_MEM_REQUEST:-없음} 으로 되돌림"
 }
 
 # ── 정리 ────────────────────────────────────────────────────────────

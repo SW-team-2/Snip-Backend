@@ -219,3 +219,25 @@ def test_long_report_fits_discord_limits():
     assert all(len(f["value"]) <= reports.FIELD_VALUE_MAX for f in embed["fields"])
     assert size(embed) <= reports.TOTAL_MAX
     assert embed["description"].endswith("…")
+
+
+# ── namespace (#125) ─────────────────────────────────────────────────────
+
+
+def test_prod_footer_has_no_namespace_note():
+    footer = reports.analysis_embed(job(), result(), None)["footer"]["text"]
+    assert "조회 환경" not in footer and "namespace" not in footer
+
+
+def test_chaos_footer_shows_namespace():
+    res = result()
+    res.namespace = "snip-chaos"
+    footer = reports.analysis_embed(job(), res, None)["footer"]["text"]
+    assert "조회 환경 snip-chaos" in footer
+
+
+def test_mixed_namespace_footer():
+    res = result()
+    res.mixed_namespaces = True
+    footer = reports.analysis_embed(job(), res, None)["footer"]["text"]
+    assert "namespace 섞임 → snip-prod 기준 조회" in footer

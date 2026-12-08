@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from snip_ops_agent.alerts import Alert, Job
-from snip_ops_agent.analysis import AnalysisResult
+from snip_ops_agent.analysis import PROD_NAMESPACE, AnalysisResult
 
 TITLE_MAX = 256
 DESCRIPTION_MAX = 4096
@@ -210,6 +210,10 @@ def analysis_embed(
         footer.append("도구 호출 한도 도달")
     if result.fallback_used:
         footer.append("대체 모델 사용")
+    if result.mixed_namespaces:
+        footer.append(f"namespace 섞임 → {result.namespace} 기준 조회")
+    elif result.namespace != PROD_NAMESPACE:
+        footer.append(f"조회 환경 {result.namespace}")
 
     embed = {
         "title": _title(job, _severity_emoji(job)),

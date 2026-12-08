@@ -15,7 +15,7 @@
 # 개선 전후 (같은 SCAN_SEED 면 같은 링크 · 같은 대입 순서):
 #   MODE=before: 해결 머지 직전 main 이미지(dev-N, 요청 제한 없음)
 #   MODE=after : 해결이 들어간 main 이미지(dev-M) + 설정. 실행 전에 서버에서
-#     kubectl -n snip-chaos set image deploy/snip-api snip-api=hjkim18/snip-backend:dev-M migrate=hjkim18/snip-backend:dev-M
+#     ./set-image.sh dev-M          (이미지 교체 + 실험용 배포 이력, #125)
 #     kubectl -n snip-chaos set env deploy/snip-api RATE_LIMIT_ENABLED=true FORWARDED_ALLOW_IPS=10.244.0.0/16
 #     kubectl -n snip-chaos rollout status deploy/snip-api
 #   시작할 때 요청 제한과 X-Forwarded-For 반영을 확인하고, MODE 와 맞지 않으면 시작하지 않는다.
@@ -43,7 +43,7 @@ ATTACKER_IP="${ATTACKER_IP:-203.0.113.10}"
 USER_IP="${USER_IP:-198.51.100.7}"
 CODE_PREFIX=c5
 K6_IMAGE="${K6_IMAGE:-grafana/k6:2.3.0}"
-K6_NAME=snip-chaos-k6                            # cleanup.sh 정리 대상
+K6_NAME=""                                       # begin 뒤 $K6_PREFIX-<실행 ID>. cleanup.sh 정리 대상
 SCAN_STARTED=""
 LIMITED_AT_START=""                              # 대입 직전 snip_rate_limited_total (reason=값 ...)
 
@@ -180,7 +180,7 @@ def req(method, url, body=None, headers=None):
 cmd, args = sys.argv[1], sys.argv[2:]
 
 if cmd == "seed":
-    # 실험 링크: 고정 시드로 고른 코드. 사용자 이름이 CHAOS_USER 로 시작해야 cleanup_data 가 지운다.
+    # 실험 링크: 고정 시드로 고른 코드. 사용자 이름이 CHAOS_RUN_USER(이번 실행)로 시작해야 cleanup_data 가 지운다.
     api, name, n, seed, prefix = args[0], args[1], int(args[2]), int(args[3]), args[4]
     space = [prefix + a + b for a in string.ascii_lowercase + string.digits
              for b in string.ascii_lowercase + string.digits]
@@ -298,17 +298,18 @@ main() {
   [ "$SEED_LINKS" -ge 1 ] && [ "$SEED_LINKS" -le 1296 ] || die "SEED_LINKS 는 1~1296 입니다"
   preflight
   docker image inspect "$K6_IMAGE" >/dev/null 2>&1 || docker pull -q "$K6_IMAGE" >/dev/null || die "k6 이미지를 받지 못했습니다"
-  ! docker inspect "$K6_NAME" >/dev/null 2>&1 || die "$K6_NAME 컨테이너가 남아 있습니다 (./cleanup.sh)"
+  [ -z "$(k6_leftovers)" ] || die "k6 컨테이너가 남아 있습니다: $(k6_leftovers)(./cleanup.sh)"
   confirm "c5 단축 코드 대입 (MODE=$MODE): 실험 링크 ${SEED_LINKS}개를 만들고 초당 ${SCAN_RATE}건을 ${SCAN_DURATION}초 대입합니다."
 
   begin c5-code-scan
+  K6_NAME="$K6_PREFIX-$RUN_ID"
   trap restore EXIT
   trap 'exit 130' INT TERM
 
   link_create
   c5_py check "$MODE" "$API_URL" "$SCN_CODE" "$SCN_USER_ID" "${EVENTS%.events.tsv}.429.md" >&2 ||
     die "요청 제한 상태가 MODE=$MODE 와 맞지 않습니다"
-  c5_py seed "$API_URL" "${CHAOS_USER}-c5" "$SEED_LINKS" "$SCAN_SEED" "$CODE_PREFIX" >/dev/null ||
+  c5_py seed "$API_URL" "${CHAOS_RUN_USER}-c5" "$SEED_LINKS" "$SCAN_SEED" "$CODE_PREFIX" >/dev/null ||
     die "실험 링크를 만들지 못했습니다"
   event SEED "실험 링크 ${SEED_LINKS}개 (${CODE_PREFIX}??, SCAN_SEED=$SCAN_SEED)"
 

@@ -221,3 +221,15 @@ kubectl -n $NS delete pod pg-restore
 - alembic 리비전이 백업 이후에 올라갔다면, API 가 켜질 때 initContainer(migrate)가 다시 올린다.
 - 백업 실패는 아직 경보가 없다. 주 1회 위 "확인"으로 본다. kube-state-metrics(`ops/k8s/kube-state-metrics/`)를 Prometheus 가 수집하게 되면
   `time() - kube_cronjob_status_last_successful_time{namespace="snip-prod", cronjob="snip-pg-backup"} > 26 * 3600` 으로 경보를 만들 수 있다.
+
+## 실험 경보의 AI 보고가 실험 환경을 못 볼 때 (#125)
+
+**증상:** snip-chaos 경보 보고에 "snip-chaos 배포 이력이 없습니다", 도구 실패(403 · 연결 오류), 로그 0건이 보이거나, 근거가 운영 값(prod-* 태그 등)이다.
+
+**확인:**
+1. 보고 하단에 `조회 환경 snip-chaos` 가 있는지 — 없으면 경보에 `namespace` 라벨이 없다 (`prometheus/rules/snip-chaos.yml` 의 `labels.namespace`)
+2. 권한 — `kubectl auth can-i list pods -n snip-chaos --as=system:serviceaccount:snip-prod:snip-ops-mcp` (no 면 `kubectl apply -f ops/k8s/ops-access/rbac.yaml`)
+3. 로그 — `docker logs --since 10m snip-alloy 2>&1 | grep -i snip-chaos` (forbidden 이면 2 와 같은 조치, 대상은 `snip-alloy`)
+4. 배포 이력 — `tail -3 ~/snip-backend/chaos-deploy-history.jsonl`. 비어 있으면 실험 이미지를 `kubectl set image` 로 바꾼 것 → 이후엔 `ops/chaos/set-image.sh`
+
+**참고:** 이력이 없어도 분석은 계속된다 (현재 이미지만 근거로 씀). 운영 이력을 대신 쓰지 않는다.

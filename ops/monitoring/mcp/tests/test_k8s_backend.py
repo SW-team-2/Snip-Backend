@@ -34,6 +34,7 @@ class FakeKube:
         self.api_pods: list[dict] = []
         self.db_pod: dict | None = pod("snip-db-0", container="snip-db", image="postgres:16")
         self.pg_primary: list[dict] = []  # CloudNativePG 로 옮긴 뒤
+        self.chaos_api_pods: list[dict] = []  # 장애 실험 환경(snip-chaos)
         self.requests: list[httpx2.Request] = []
         self.status = 200
 
@@ -42,6 +43,11 @@ class FakeKube:
         if self.status != 200:
             return httpx2.Response(self.status, text="forbidden")
         path = request.url.path
+        if path == "/api/v1/namespaces/snip-chaos/pods":
+            selector = request.url.params["labelSelector"]
+            if selector == "app.kubernetes.io/name=snip-api":
+                return httpx2.Response(200, json={"items": self.chaos_api_pods})
+            return httpx2.Response(200, json={"items": []})
         if path == "/api/v1/namespaces/snip-prod/pods/snip-db-0":
             return httpx2.Response(200, json=self.db_pod) if self.db_pod else httpx2.Response(404)
         if path == "/api/v1/namespaces/snip-prod/pods":
@@ -61,12 +67,12 @@ def kube():
 @pytest.fixture
 def k8s(kube):
     client = httpx2.AsyncClient(transport=httpx2.MockTransport(kube.handler))
-    return Kubernetes(client, "https://api", "snip-prod", "sa-token")
+    return Kubernetes(client, "https://api", "sa-token")
 
 
-def inspect(k8s, name):
+def inspect(k8s, name, namespace="snip-prod"):
     import asyncio
-    return asyncio.run(k8s.inspect(name))
+    return asyncio.run(k8s.inspect(name, namespace))
 
 
 def test_running_ready_pod_maps_to_docker_shape(kube, k8s):
@@ -141,3 +147,35 @@ def test_db_is_cloudnativepg_primary_after_migration(kube, k8s):
 
 def test_db_falls_back_to_statefulset_before_migration(kube, k8s):
     assert inspect(k8s, "snip-db")["Pod"] == "snip-db-0"
+
+
+# ── namespace (#125) ──────────────────────────────────────────
+
+
+def test_chaos_namespace_reads_chaos_pods(kube, k8s):
+    kube.api_pods = [pod("prod-api", image="x:prod-19")]
+    kube.chaos_api_pods = [pod("chaos-api", image="x:dev-57")]
+
+    assert inspect(k8s, "snip-api", "snip-chaos")["Config"]["Image"] == "x:dev-57"
+    assert inspect(k8s, "snip-api")["Config"]["Image"] == "x:prod-19"
+    paths = [r.url.path for r in kube.requests]
+    assert paths == ["/api/v1/namespaces/snip-chaos/pods", "/api/v1/namespaces/snip-prod/pods"]
+
+
+@pytest.mark.parametrize("namespace", ["snip-dev", "kube-system", "other-team"])
+def test_other_namespaces_are_rejected_without_request(kube, k8s, namespace):
+    with pytest.raises(BackendError, match="namespace"):
+        inspect(k8s, "snip-api", namespace)
+    assert kube.requests == []
+
+
+def test_pod_status_tool_uses_namespace_argument(kube, k8s, tmp_path):
+    kube.chaos_api_pods = [pod("chaos-api", image="x:dev-57")]
+    client = httpx2.AsyncClient(transport=httpx2.MockTransport(lambda r: httpx2.Response(500)))
+    server = build_server(k8s, Loki(client, "http://loki"), Prometheus(client, "http://prom"),
+                          DeployHistory(tmp_path / "h.jsonl"))
+    out = payload(call(server, "get_pod_status", {"namespace": "snip-chaos"}))
+    by_name = {c["name"]: c for c in out["containers"]}
+    assert out["namespace"] == "snip-chaos"
+    assert by_name["snip-api"]["image_tag"] == "dev-57"
+    assert by_name["snip-db"] == {"name": "snip-db", "state": "missing"}

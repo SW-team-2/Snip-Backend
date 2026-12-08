@@ -11,6 +11,14 @@ prod(snip-prod)를 쿠버네티스로 옮긴 뒤에도 Docker로 도는 `~/snip-
 
 Secret, 다른 Deployment, 다른 namespace에는 접근할 수 없습니다(`kubectl auth can-i`로 확인함).
 
+예외 (#125): 장애 실험 환경 경보도 그 환경을 조회하도록, ops-mcp와 Alloy는 `snip-chaos`에도 위와 같은 읽기 권한을 받습니다(ops-mcp: pods get/list, Alloy: pods get/list/watch · pods/log get). ServiceAccount는 그대로 `snip-prod`에 있고, `snip-chaos`의 RoleBinding이 그 계정을 가리킵니다. 롤백(ops-runner)은 운영만 다룹니다. `snip-chaos` namespace가 없으면 apply가 실패하므로 실험 환경을 먼저 만듭니다(`ops/k8s/app/overlays/chaos`).
+
+```bash
+kubectl auth can-i list pods -n snip-chaos --as=system:serviceaccount:snip-prod:snip-ops-mcp   # yes
+kubectl auth can-i get pods/log -n snip-chaos --as=system:serviceaccount:snip-prod:snip-alloy  # yes
+kubectl auth can-i patch deployments -n snip-chaos --as=system:serviceaccount:snip-prod:snip-ops-mcp  # no
+```
+
 ## 방화벽 (최초 1회, sudo)
 ufw는 Docker 컨테이너에서 호스트 6443으로 가는 연결을 막습니다. 6443 하나만, 두 대역에서만 엽니다.
 ```bash

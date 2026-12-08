@@ -26,6 +26,7 @@ snip-api ──(host :8000)───▶ snip-prometheus ──▶ snip-alertmana
 
 - 팀 서버는 다른 팀 컨테이너가 함께 도는 **공용 서버**다. 수집 대상은 이름으로 `snip-api`, `snip-db` 만 허용한다 (`alloy/config.alloy`, `prometheus/prometheus.yml`).
 - 장애 실험 환경(namespace `snip-chaos`)의 API 는 job `snip-chaos-api`(호스트 `:5005`, 라벨 `namespace="snip-chaos"`)로 따로 수집한다. 기존 운영 규칙(`job="snip-api"`)에는 섞이지 않는다. 실험용 규칙은 `namespace` 라벨이 경보에 남게 쓴다 (`sum by (namespace)` 등). ops-agent 는 `namespace` 가 `snip-prod` 가 아닌 경보에 **롤백 버튼을 붙이지 않는다** (라벨이 없으면 운영으로 본다).
+  AI 분석 도구(ops-mcp)는 경보의 `namespace` 환경을 조회한다 (#125, 아래 "실험 환경 조회 추가"). 실험 환경 로그도 Alloy 가 `namespace="snip-chaos"` 라벨로 수집하고, 운영 대시보드는 이를 뺀다.
 - prod 가 쿠버네티스(snip-prod)로 옮겨간 뒤에는 ops-mcp·ops-runner 가 k8s API 를 쓴다. 방화벽·권한·전환 스위치는 [ops/k8s/ops-access/README.md](../k8s/ops-access/README.md).
 - 데이터소스와 대시보드는 **파일이 원본**이다 (`grafana/provisioning`, `grafana/dashboards`). UI 에서 고친 대시보드는 JSON 으로 내보내 커밋한다.
 
@@ -288,6 +289,45 @@ ls -l ~/snip-backend/.env ~/snip-backend/.deploy.lock                           
 > `docker.sock` 은 호스트 root 와 같은 권한이다. 실행 서버는 호스트 포트 없이 에이전트만 있는 내부 네트워크(`ops-exec`)에 두고,
 > Bearer 토큰과 서명된 일회용 승인 토큰을 모두 확인한 뒤에만 `deployctl.sh` 를 (셸 없이) 실행한다.
 
+## 실험 환경 조회 추가 (#125, AI 에이전트를 적용한 서버에서 1회)
+
+적용하면 snip-chaos 경보의 AI 분석이 **실험 환경**의 Pod · 로그 · 지표 · 배포 이력을 조회한다 (전에는 운영만 조회).
+운영 경보 분석은 그대로다. 실험 환경(namespace `snip-chaos`)이 있어야 한다 (`ops/k8s/app/overlays/chaos`).
+
+```bash
+# 1) 권한: ops-mcp · Alloy 에 snip-chaos 읽기 권한 (토큰은 그대로, make-credentials.sh 다시 실행할 필요 없음)
+kubectl apply -f ~/Snip-Backend/ops/k8s/ops-access/rbac.yaml
+kubectl auth can-i list pods -n snip-chaos --as=system:serviceaccount:snip-prod:snip-ops-mcp          # yes
+kubectl auth can-i get pods/log -n snip-chaos --as=system:serviceaccount:snip-prod:snip-alloy         # yes
+kubectl auth can-i patch deployments -n snip-chaos --as=system:serviceaccount:snip-prod:snip-ops-mcp  # no
+
+# 2) 실험용 배포 이력 파일 (없으면 compose 가 ops-mcp 시작을 거부한다)
+touch ~/snip-backend/chaos-deploy-history.jsonl
+
+# 3) 레포의 ops/monitoring 을 다시 복사 (위 "팀 서버 적용" 3)), ops/chaos 도 ~/snip-ops/chaos 로 (set-image.sh)
+
+# 4) 설정 검증 후 반영 (대시보드 JSON 은 30초 안에 자동 반영)
+cd ~/snip-monitoring
+docker run --rm -v "$PWD/alloy:/etc/alloy:ro" grafana/alloy:v1.10.0 fmt /etc/alloy/config.alloy
+docker compose up -d --build ops-mcp ops-runner ops-agent
+docker compose restart alloy        # 설정 파일만 바뀌어 up 으로는 다시 만들지 않는다
+sleep 30; docker logs --since 1m snip-alloy 2>&1 | grep -iE 'level=(error|warn)'   # forbidden 이면 1) 확인
+#    재시작 직후 'context canceled', snip-db 'timestamp too old' 는 1회성이라 무시
+
+# 5) 확인
+docker exec snip-ops-mcp python -m snip_ops_mcp.try_tools get_pod_status '{"namespace": "snip-chaos"}'
+docker exec snip-grafana wget -qO- http://snip-loki:3100/loki/api/v1/label/namespace/values   # snip-chaos 가 보여야 함
+#    실험 경보 1회 (Claude 비용 발생) → Discord 보고 근거가 snip-chaos 값인지, 하단에 "조회 환경 snip-chaos" 가 있는지
+docker exec snip-alertmanager amtool alert add SnipChaosTestAlert severity=warning namespace=snip-chaos \
+  --annotation='summary="실험 환경 조회 테스트 (#125)"' \
+  --start="$(date -u +%Y-%m-%dT%H:%M:%SZ)" --end="$(date -u -d '+5 min' +%Y-%m-%dT%H:%M:%SZ)" \
+  --alertmanager.url=http://localhost:9093
+#    운영 분석이 그대로인지: 위 "AI 에이전트 추가" 6) 의 SnipTestAlert 1회 (하단에 조회 환경 표시가 없어야 함)
+```
+
+- 실험 이미지는 `ops/chaos/set-image.sh` 로 바꿔야 배포 이력이 남는다 (`ops/chaos/README.md`).
+- 에이전트와 MCP 서버는 어느 쪽을 먼저 올려도 된다. 에이전트는 서버 도구에 `namespace` 가 있을 때만 넣고, 서버는 인자가 없으면 운영을 조회한다.
+
 ## 확인
 
 ```bash
@@ -330,7 +370,10 @@ docker run --rm -v "$PWD/alertmanager/alertmanager.yml:/etc/alertmanager/alertma
 {container="snip-api"} | json | logger="snip.access" | status >= 500    # 5xx 요청
 {container="snip-api"} | json | route="/{code}" | duration_ms > 300     # 느린 리다이렉트
 {container="snip-api"} |= "<X-Request-Id 값>"                            # 요청 하나 추적
+{container="snip-api", namespace="snip-chaos"}                          # 장애 실험 환경 로그 (#125)
 ```
+
+쿠버네티스 로그에는 `namespace` 라벨이 붙는다. 실험 환경 로그는 `env="chaos"` 이고, 운영만 보려면 `namespace!="snip-chaos"` 를 더한다.
 
 ## 이후 작업
 
