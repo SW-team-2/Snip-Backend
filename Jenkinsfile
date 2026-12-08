@@ -61,6 +61,22 @@ pipeline {
                     env.IMAGE_TAG         = "${t.name}-${env.BUILD_NUMBER}"
                     currentBuild.displayName = "#${env.BUILD_NUMBER} ${t.name} (${branch})"
                     echo "배포 대상: ${t.name} → 팀 서버 포트 ${t.port}, ~/${t.dir} (${t.runtime})"
+
+                    // 웹훅 대신 폴링(pollSCM)으로 시작한 빌드면 웹훅 점검을 알린다 (#148).
+                    // GitHub push 로 시작한 빌드도 SCM 변경 원인에 속할 수 있어 두 원인을 나눠 본다.
+                    // 알림 실패는 빌드에 영향 없음.
+                    def scmCauses  = currentBuild.getBuildCauses('hudson.triggers.SCMTrigger$SCMTriggerCause')
+                    def pushCauses = currentBuild.getBuildCauses('com.cloudbees.jenkins.GitHubPushCause')
+                    if (scmCauses && !pushCauses) {
+                        echo '웹훅 대신 폴링으로 시작한 빌드입니다. Discord 로 웹훅 점검을 알립니다.'
+                        try {
+                            withCredentials([string(credentialsId: 'discord-ci-webhook', variable: 'DISCORD_WEBHOOK_URL')]) {
+                                sh 'bash ci/run_poll_notify.sh || echo "폴링 시작 알림을 보내지 못했습니다 (빌드에는 영향 없음)"'
+                            }
+                        } catch (err) {
+                            echo "폴링 시작 알림 오류 (빌드에는 영향 없음): ${err}"
+                        }
+                    }
                 }
             }
         }
