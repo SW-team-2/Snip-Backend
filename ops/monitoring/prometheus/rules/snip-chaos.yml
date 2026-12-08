@@ -7,8 +7,9 @@
 # - 알림 이름은 SnipChaos* 로 시작한다. 운영 알림과 이름이 겹치지 않게 한다.
 # - 지연 기준은 운영과 같다 (loadtest/README.md 합격 기준).
 # - 지연 경보는 최근 5분 요청이 20건 이상일 때만 본다. 요청 1건으로 울린 적이 있다 (c2, #72).
-# - 지연 경보는 keep_firing_for 로 3분 더 유지한다. 부하로 /metrics 수집이 끊기면 시리즈가 사라져
-#   부하 중에 "해결" 됐다가 다시 울렸다 (c1, #71). 대신 해결 알림이 최대 3분 늦어진다.
+# - 지연 경보는 keep_firing_for 로 5분 더 유지한다. 부하로 /metrics 수집이 끊기면 시리즈가 사라져
+#   부하 중에 "해결" 됐다가 다시 울렸다 (c1, #71). c1 의 수집 공백은 약 7~8분이라 3분으로는 모자란다.
+#   대신 해결 알림이 최대 5분 늦어진다.
 
 groups:
   - name: snip-chaos
@@ -54,7 +55,7 @@ groups:
           and on(namespace)
           sum by (namespace) (increase(snip_http_request_duration_seconds_count{job="snip-chaos-api", path="/{code}"}[5m])) >= 20
         for: 2m
-        keep_firing_for: 3m
+        keep_firing_for: 5m
         labels:
           severity: warning
           namespace: snip-chaos
@@ -72,7 +73,7 @@ groups:
           and on(namespace)
           sum by (namespace) (increase(snip_http_request_duration_seconds_count{job="snip-chaos-api", method="GET", path="/api/links"}[5m])) >= 20
         for: 2m
-        keep_firing_for: 3m
+        keep_firing_for: 5m
         labels:
           severity: warning
           namespace: snip-chaos

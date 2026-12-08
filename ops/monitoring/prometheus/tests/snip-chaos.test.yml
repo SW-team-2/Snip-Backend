@@ -51,21 +51,22 @@ tests:
               summary: "실험 환경 리다이렉트가 느립니다 (p95 9.515s, 기준 300ms)"
               description: "최근 5분 GET /{code} p95 가 300ms 를 넘었습니다."
 
-  # c1: 목록 지연 경보가 울린 뒤 /metrics 수집이 끊겨(샘플 없음) 식이 비어도 3분은 유지된다
+  # c1: 부하 중(15초에 20건) 목록 지연 경보가 울린 뒤 /metrics 수집이 끊겨(샘플 없음) 식이 비어도 5분은 유지된다
   - name: list-latency-scrape-gap
     interval: 15s
     input_series:
       - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="0.5"}'
         values: '0x24 _x40'
       - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="10"}'
-        values: '0+2x24 _x40'
+        values: '0+20x24 _x40'
       - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="+Inf"}'
-        values: '0+2x24 _x40'
+        values: '0+20x24 _x40'
       - series: 'snip_http_request_duration_seconds_count{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links"}'
-        values: '0+2x24 _x40'
+        values: '0+20x24 _x40'
     alert_rule_test:
-      # 마지막 샘플은 6분. 11분부터 5분 창이 비어 식은 결과가 없지만 keep_firing_for 3m 으로 유지
-      - eval_time: 12m
+      # 마지막 샘플은 6분. 10분 30초쯤 5분 창이 비어 식은 결과가 없지만 keep_firing_for 5m 으로 15분 30초까지 유지
+      # (요청이 적으면 "5분 20건" 조건이 먼저 깨져 더 일찍 해결된다. c1 같은 과부하 실험에서는 요청이 충분해 해당 없음)
+      - eval_time: 15m
         alertname: SnipChaosListLatencyHigh
         exp_alerts:
           - exp_labels: {severity: warning, namespace: snip-chaos}
@@ -73,7 +74,7 @@ tests:
               title: "실험 목록 API 지연"
               summary: "실험 환경 링크 목록 API 가 느립니다 (p95 9.525s, 기준 500ms)"
               description: "최근 5분 GET /api/links p95 가 500ms 를 넘었습니다."
-      - eval_time: 15m
+      - eval_time: 17m
         alertname: SnipChaosListLatencyHigh
         exp_alerts: []
 
