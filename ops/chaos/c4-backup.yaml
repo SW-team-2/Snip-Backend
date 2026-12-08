@@ -80,6 +80,7 @@ spec:
                   set -- $rows   # alembic users urls clicks
                   [ "$1" -ge 1 ] || { echo "SKIP_NO_SCHEMA alembic_version 이 비어 있어 백업하지 않음"; exit 1; }
                   urls=$3
+                  [ "$ALLOW_DROP" = 1 ] && echo "WARN ALLOW_DROP=1: 행 수 급감 검사를 건너뜀. 끝나면 kubectl -n snip-chaos set env cronjob/snip-db-backup ALLOW_DROP-"
                   # 2) 덤프 + 읽을 수 있는 파일인지
                   pg_dump -Fc -h db -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$f.tmp"
                   pg_restore --list "$f.tmp" > /dev/null

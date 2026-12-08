@@ -1,9 +1,10 @@
 # 실험 c4 복구: 백업으로 snip-chaos DB 를 되살린다 (#74). c4-db-restore.sh 가 MODE=after 에서 쓴다.
-# 고르는 파일: BACKUP_FILE 이 있으면 그 파일, 없으면 최근 .dump 부터 alembic_version 데이터가 들어 있는 첫 파일
+# 고르는 파일: BACKUP_FILE 이 있으면 그 파일, 없으면 최근 .dump 부터 alembic_version 테이블이 들어 있는 첫 파일
+#   (pg_dump 는 빈 테이블도 목록에 넣으므로 행이 있는지는 보지 않는다. 빈 DB 를 거르는 것은 c4-backup.yaml 의 검사다)
 # (.suspect 는 고르지 않는다. 검사는 c4-backup.yaml 참고)
 #   kubectl -n snip-chaos delete job snip-db-restore --ignore-not-found
 #   kubectl apply -f ops/chaos/c4-restore-job.yaml
-#   파일 지정: sed '/name: BACKUP_FILE/{n;s|value: ""|value: "snip-20261207T124736Z.dump"|}' ops/chaos/c4-restore-job.yaml | kubectl apply -f -
+#   파일 지정: sed '/^ *- name: BACKUP_FILE/{n;s|value: ""|value: "snip-20261207T124736Z.dump"|;}' ops/chaos/c4-restore-job.yaml | kubectl apply -f -
 #   백업 목록: 백업 Job 로그(BACKUP · SUSPECT 줄) 또는 이 Job 로그의 CANDIDATE 줄
 #   kubectl -n snip-chaos wait --for=condition=complete job/snip-db-restore --timeout=300s
 #   kubectl -n snip-chaos logs job/snip-db-restore        # RESTORE_FROM <파일> <행 수> · RESTORED
@@ -47,7 +48,7 @@ spec:
                 f=""
                 for c in $(ls -1t /backup/*.dump 2>/dev/null); do
                   if pg_restore --list "$c" 2>/dev/null | grep -q 'TABLE DATA public alembic_version '; then f=$c; break; fi
-                  echo "SKIP $c (읽을 수 없거나 alembic_version 데이터가 없음)"
+                  echo "SKIP $c (읽을 수 없거나 alembic_version 테이블이 없음)"
                 done
                 [ -n "$f" ] || { echo "NO_BACKUP"; exit 1; }
               fi
