@@ -1,0 +1,113 @@
+# 실험 경보 규칙(rules/snip-chaos.yml) 시험. 서버(Prometheus v3.5.0)와 같은 이미지의 promtool 로 돌린다:
+#   cd <저장소>/ops/monitoring/prometheus
+#   docker run --rm -v "$PWD":/p -w /p --entrypoint promtool prom/prometheus:v3.5.0 check rules rules/snip-chaos.yml
+#   docker run --rm -v "$PWD":/p -w /p --entrypoint promtool prom/prometheus:v3.5.0 test rules tests/snip-chaos.test.yml
+# 각 시험은 실험에서 실제로 겪은 상황을 줄인 것이다 (c1 #71, c2 #72, c4 #74).
+rule_files:
+  - ../rules/snip-chaos.yml
+
+evaluation_interval: 15s
+
+tests:
+  # c2: 리다이렉트 요청 1건(오래 매달린 요청)만으로는 지연 경보가 울리지 않는다 (최근 5분 20건 미만)
+  - name: redirect-latency-single-request
+    interval: 15s
+    input_series:
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="0.3"}'
+        values: '0x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="10"}'
+        values: '0 1x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="+Inf"}'
+        values: '0 1x40'
+      - series: 'snip_http_request_duration_seconds_count{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}"}'
+        values: '0 1x40'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SnipChaosRedirectLatencyHigh
+        exp_alerts: []
+
+  # 느린 리다이렉트가 계속 들어오면(초당 약 0.13건, 5분 40건) 울린다
+  - name: redirect-latency-many-requests
+    interval: 15s
+    input_series:
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="0.3"}'
+        values: '0x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="10"}'
+        values: '0+2x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",le="+Inf"}'
+        values: '0+2x40'
+      - series: 'snip_http_request_duration_seconds_count{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}"}'
+        values: '0+2x40'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SnipChaosRedirectLatencyHigh
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: SnipChaosRedirectLatencyHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: snip-chaos}
+            exp_annotations:
+              title: "실험 리다이렉트 지연"
+              summary: "실험 환경 리다이렉트가 느립니다 (p95 9.515s, 기준 300ms)"
+              description: "최근 5분 GET /{code} p95 가 300ms 를 넘었습니다."
+
+  # c1: 부하 중(15초에 20건) 목록 지연 경보가 울린 뒤 /metrics 수집이 끊겨(샘플 없음) 식이 비어도 5분은 유지된다
+  - name: list-latency-scrape-gap
+    interval: 15s
+    input_series:
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="0.5"}'
+        values: '0x24 _x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="10"}'
+        values: '0+20x24 _x40'
+      - series: 'snip_http_request_duration_seconds_bucket{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",le="+Inf"}'
+        values: '0+20x24 _x40'
+      - series: 'snip_http_request_duration_seconds_count{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links"}'
+        values: '0+20x24 _x40'
+    alert_rule_test:
+      # 마지막 샘플은 6분. 10분 30초쯤 5분 창이 비어 식은 결과가 없지만 keep_firing_for 5m 으로 15분 30초까지 유지
+      # (요청이 적으면 "5분 20건" 조건이 먼저 깨져 더 일찍 해결된다. c1 같은 과부하 실험에서는 요청이 충분해 해당 없음)
+      - eval_time: 15m
+        alertname: SnipChaosListLatencyHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, namespace: snip-chaos}
+            exp_annotations:
+              title: "실험 목록 API 지연"
+              summary: "실험 환경 링크 목록 API 가 느립니다 (p95 9.525s, 기준 500ms)"
+              description: "최근 5분 GET /api/links p95 가 500ms 를 넘었습니다."
+      - eval_time: 17m
+        alertname: SnipChaosListLatencyHigh
+        exp_alerts: []
+
+  # c4: 데이터를 잃어 기존 사용자 요청이 401 로 몰리면 울린다 (401 초당 2건, 정상 200 초당 1건)
+  - name: unknown-user-data-loss
+    interval: 15s
+    input_series:
+      - series: 'snip_http_requests_total{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links/{link_id}/analytics",status="401"}'
+        values: '0+30x20'
+      - series: 'snip_http_requests_total{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",status="200"}'
+        values: '0+15x20'
+      - series: 'snip_http_requests_total{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/{code}",status="404"}'
+        values: '0+15x20'
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: SnipChaosUnknownUserSpike
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: SnipChaosUnknownUserSpike
+        exp_alerts:
+          - exp_labels: {severity: critical, namespace: snip-chaos}
+            exp_annotations:
+              title: "실험 없는 사용자 요청 급증"
+              summary: "실험 환경 API 요청의 66.67% 가 없는 사용자(401)입니다"
+              description: "기존 사용자의 요청이 401 로 거부되고 있습니다. DB 데이터가 사라졌거나(백업 복원 필요), 다른 사용자 id(X-User-Id)를 훑는 시도일 수 있습니다."
+
+  # 401 이 잠깐 몇 건(초당 0.2건 이하)이면 울리지 않는다
+  - name: unknown-user-few
+    interval: 15s
+    input_series:
+      - series: 'snip_http_requests_total{job="snip-chaos-api",namespace="snip-chaos",method="GET",path="/api/links",status="401"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: SnipChaosUnknownUserSpike
+        exp_alerts: []
